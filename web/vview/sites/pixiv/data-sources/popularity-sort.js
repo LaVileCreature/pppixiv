@@ -58,10 +58,8 @@ export const popularitySortDefaults = Object.freeze({
     // works are hidden, and we don't want to load the whole search looking for something.
     maxEmptyBlocks: 10,
 
-    // The block size and maximum number of pages in crawl mode.  The first block is smaller, so it
-    // doesn't take too long.
-    crawlFirstBlockPages: 2,
-    crawlBlockPages: 5,
+    // The block size and maximum number of pages in crawl mode.
+    crawlBlockPages: 2,
     crawlMaxPages: 20,
 
     // Until we find something, request this many tiers at once.  Most searches have nothing in
@@ -127,7 +125,7 @@ export default class PopularitySort
         this._onStatus = onStatus;
         this._mode = mode;
 
-        let { tiers, minBookmarks, blockPages, fullTierMaxPages, tailBlockPages, tailMaxPages, crawlFirstBlockPages, crawlBlockPages, crawlMaxPages } = this._config;
+        let { tiers, minBookmarks, blockPages, fullTierMaxPages, tailBlockPages, tailMaxPages, crawlBlockPages, crawlMaxPages } = this._config;
 
         // The list of searches to load, in order.
         this._sources = [];
@@ -140,15 +138,7 @@ export default class PopularitySort
         }
 
         if(mode == "crawl")
-        {
-            this._sources.push({
-                tier: null,
-                firstBlockPages: crawlFirstBlockPages,
-                blockPages: crawlBlockPages,
-                fullMaxPages: crawlFirstBlockPages,
-                maxPages: crawlMaxPages,
-            });
-        }
+            this._sources.push({ tier: null, blockPages: crawlBlockPages, fullMaxPages: crawlBlockPages, maxPages: crawlMaxPages });
         else if(tailMaxPages > 0)
             this._sources.push({ tier: null, blockPages: tailBlockPages, fullMaxPages: tailBlockPages, maxPages: tailMaxPages });
 
@@ -284,8 +274,7 @@ export default class PopularitySort
                 if(endPage == null)
                 {
                     let loadAll = page == 1 && lastPage <= source.fullMaxPages;
-                    let blockPages = page == 1? source.firstBlockPages ?? source.blockPages:source.blockPages;
-                    endPage = loadAll? lastPage:Math.min(page + blockPages - 1, lastPage);
+                    endPage = loadAll? lastPage:Math.min(page + source.blockPages - 1, lastPage);
                 }
 
                 if(result.works.length == 0)

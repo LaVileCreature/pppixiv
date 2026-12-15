@@ -122,7 +122,7 @@ test("no results at all", async() => {
 test("crawl mode only uses the regular search", async() => {
     let site = makeSite({ 1000: [[9999, 5000]], plain: range(1, 600, (i) => i) }, { mode: "crawl", popular: [[8888, 9999]], config: { crawlMaxPages: 7 } });
     let blocks = await readAll(site.sort);
-    assert.deepEqual(blocks.map((block) => block.length), [120, 300]);
+    assert.deepEqual(blocks.map((block) => block.length), [120, 120, 120, 60]);
     blocks.forEach(assertSorted);
     assert(site.requests.every((request) => request.startsWith("plain/")));
 });
@@ -278,10 +278,7 @@ test("crawling reports how far back it went", async() => {
     let site = makeSite({ plain: range(1, 600, (i) => i) }, { mode: "crawl", config: { crawlMaxPages: 7 } });
     await readAll(site.sort);
     let coverage = site.statuses.filter(({ type }) => type == "coverage");
-    assert.deepEqual(coverage, [
-        { type: "coverage", oldestDate: "2020-01-01" },
-        { type: "coverage", oldestDate: "2020-01-01" },
-    ]);
+    assert.deepEqual(coverage, Array(4).fill({ type: "coverage", oldestDate: "2020-01-01" }));
 
     // If we've seen everything, there's nothing to report.
     site = makeSite({ plain: range(1, 100, (i) => i) }, { mode: "crawl" });

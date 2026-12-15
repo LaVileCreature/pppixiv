@@ -4,7 +4,8 @@ The Sort menu in tag searches has two extra entries:
 
 - **Popular (free)** searches `<tags> 100000users入り`, `<tags> 50000users入り` and so on down to 50,
   then a few pages of the regular search.
-- **Popular (recent crawl)** sorts the most recent works. Combine it with Time for "top this week".
+- **Popular (recent crawl)** sorts the most recent works, 2 pages (120 works) at a time. Combine it with
+  Time for "top this week".
 
 Results are loaded in blocks of a few search pages. Each block is sorted exactly by bookmark count,
 but blocks aren't sorted against each other, so a work that has outgrown its tag can appear at the top
