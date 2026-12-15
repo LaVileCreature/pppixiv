@@ -1,10 +1,20 @@
-import { helpers } from '/vview/misc/helpers.js';
+// Pixiv has replaced the names of its test flags with the start of their SHA-1.  Accept both.
+const followFlags = ["recaptcha_follow_user", "7f18dc2"];
+
+// Return true if this user needs a recaptcha token to follow other users.
+export function requiredForFollows(pixivTests)
+{
+    return followFlags.some((flag) => pixivTests?.[flag]);
+}
 
 let loadPromise = null;
 export function load()
 {
-    if(loadPromise == null)
-        loadPromise = loadInner();
+    loadPromise ??= loadInner().catch((e) => {
+        // Try again the next time we're called.
+        console.error("Couldn't load recaptcha:", e);
+        loadPromise = null;
+    });
     return loadPromise;
 }
 
@@ -12,7 +22,7 @@ async function loadInner()
 {
     // Pixiv only uses recaptcha for some users.  Only load recaptcha if it's
     // actually needed.
-    if(!ppixiv.pixivInfo?.pixivTests?.recaptcha_follow_user)
+    if(!requiredForFollows(ppixiv.pixivInfo?.pixivTests))
         return;
 
     if(!ppixiv.pixivInfo?.recaptchaKey)
@@ -32,7 +42,10 @@ async function loadInner()
     document.head.appendChild(script);
 
     // Wait for it to load.
-    await helpers.other.waitForEvent(script, "load");
+    await new Promise((accept, reject) => {
+        script.addEventListener("load", accept, { once: true });
+        script.addEventListener("error", () => reject(new Error("Recaptcha script didn't load")), { once: true });
+    });
     script.remove();
 
     // Wait for recaptcha to be ready.
@@ -52,10 +65,19 @@ function waitForRecaptchaReady()
     });
 }
 
+// Return a token for action, or null if we can't get one.
 export async function getRecaptchaToken(action)
 {
     // Make sure Recaptcha has finished loading.
     await load();
 
-    return await window.grecaptcha.enterprise.execute(ppixiv.pixivInfo.recaptchaKey, {action});
+    if(!ppixiv.pixivInfo?.recaptchaKey || !window.grecaptcha?.enterprise)
+        return null;
+
+    try {
+        return await window.grecaptcha.enterprise.execute(ppixiv.pixivInfo.recaptchaKey, {action});
+    } catch(e) {
+        console.error("Couldn't get a recaptcha token:", e);
+        return null;
+    }
 }

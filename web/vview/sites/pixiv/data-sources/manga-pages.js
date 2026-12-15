@@ -5,6 +5,7 @@ import { helpers } from '/vview/misc/helpers.js';
 export default class DataSource_MangaPages extends DataSource
 {
     get name() { return "manga"; }
+    get allowHidingWorks() { return false; }
     get allowExpandingMangaPages() { return false; }
 
     constructor(args)

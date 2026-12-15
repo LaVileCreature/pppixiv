@@ -469,6 +469,13 @@ export class helpers
         return false;
     }
 
+    // Return true if a keyboard event is for an input method, such as choosing a word while typing Japanese.
+    // These look like regular key presses, but they shouldn't trigger anything else.
+    static isComposing(e)
+    {
+        return e.isComposing || e.keyCode == 229;
+    }
+
     // Return true if ctrl (or meta) is pressed for the given input event.
     static isCtrlPressed(e)
     {
@@ -647,7 +654,7 @@ export class helpers
             // Note that we need to use e.key here and not e.code.  For enter presses
             // that are IME confirmations, e.code is still "Enter", but e.key is "Process",
             // which prevents it triggering this.
-            if(e.key == "Enter")
+            if(e.key == "Enter" && !helpers.isComposing(e))
                 submit(e);
         });
     }

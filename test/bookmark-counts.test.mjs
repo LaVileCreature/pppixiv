@@ -120,7 +120,7 @@ test("counts are cached, and new works expire sooner", async() => {
 });
 
 test("known counts don't need a request", async() => {
-    let env = makeFetcher(null, { getKnownCount: (id) => id == "1"? 0:undefined });
+    let env = makeFetcher(null, { getKnownCounts: (id) => id == "1"? { bookmarkCount: 0 }:undefined });
     let results = await env.run(env.counts.getMany(makeWorks(2)));
     assert.deepEqual([...results.entries()], [["1", 0], ["2", 20]]);
     assert.equal(env.requests.length, 1);
@@ -220,12 +220,63 @@ test("all requests stop if something unexpected fails", async() => {
     assert(env.requests.length <= 14, `${env.requests.length} requests`);
 });
 
-test("an error in a successful response is a failure", async() => {
+test("an error for one work doesn't slow anything down", async() => {
+    for(let status of [200, 403])
+    {
+        let env = makeFetcher(({ id }) => id % 5 == 0? { status, json: { error: true, message: "Not available", body: [] } }:null);
+        let results = await env.run(env.counts.getMany(makeWorks(50)));
+        assert.equal(results.get("5"), null);
+        assert.equal(results.get("6"), 60);
+        assert.equal(env.requests.length, 50);
+        assert.equal(env.shared.rate.interval, 100);
+        assert.equal(env.counts.cooldownUntil, null);
+
+        // They aren't requested again until later, and they aren't saved.
+        assert.equal(await env.counts.countUncached(makeWorks(50)), 0);
+        assert.equal(env.shared.db[5], undefined);
+        env.advance(61*60*1000);
+        assert.equal(await env.counts.countUncached(makeWorks(50)), 10);
+    }
+});
+
+test("views are only requested if they're needed", async() => {
+    let env = makeFetcher(({ id }) => ({ json: { error: false, body: { bookmarkCount: Number(id) * 10, viewCount: Number(id) * 100 } } }), {
+        shared: { db: { 1: { bookmarkCount: 5, fetchedAt: START }, 2: { bookmarkCount: null, fetchedAt: START } } },
+    });
+
+    // These were saved before we stored views.  The second one was deleted.
+    let results = await env.run(env.counts.getMany(makeWorks(2)));
+    assert.deepEqual([...results], [["1", 5], ["2", null]]);
+    assert.equal(env.counts.getViewCount("1"), null);
+    assert.equal(env.requests.length, 0);
+
+    assert.equal(await env.counts.countUncached(makeWorks(2), { needViews: true }), 1);
+    results = await env.run(env.counts.getMany(makeWorks(2), { needViews: true }));
+    assert.deepEqual([...results], [["1", 10], ["2", null]]);
+    assert.equal(env.counts.getViewCount("1"), 100);
+    assert.equal(env.shared.db[1].viewCount, 100);
+
+    // If we can't get views, keep the count that we have.
+    env = makeFetcher(() => ({ status: 500 }), { shared: { db: { 1: { bookmarkCount: 5, fetchedAt: START } } } });
+    results = await env.run(env.counts.getMany(makeWorks(1), { needViews: true }));
+    assert.equal(results.get("1"), 5);
+});
+
+test("deleted works are saved", async() => {
+    let env = makeFetcher(() => ({ status: 404 }));
+    await env.run(env.counts.getMany(makeWorks(3)));
+    assert.equal(env.shared.db[1].bookmarkCount, null);
+
+    let reloaded = makeFetcher(null, { shared: env.shared });
+    assert.equal(await reloaded.counts.countUncached(makeWorks(3)), 0);
+});
+
+test("too many errors in a row are treated as a limit", async() => {
     let fail = true;
     let env = makeFetcher(() => fail? { json: { error: true, message: "Rate Limit", body: [] } }:null);
     let results = await env.run(env.counts.getMany(makeWorks(50)));
     assert([...results.values()].every((count) => count === null));
-    assert(env.requests.length <= 8);
+    assert(env.requests.length <= 12, `${env.requests.length} requests`);
     assert(env.counts.pausedUntil != null);
 
     // The failure isn't cached.

@@ -7,6 +7,20 @@ import { helpers, OpenWidgets } from '/vview/misc/helpers.js';
 // A helper to display a dropdown aligned to another node.
 export class DropdownBoxOpener extends Actor
 {
+    // All dropdowns that are currently open, in the order they were opened.
+    static _openDropdowns = new Set();
+
+    // Close the most recently opened dropdown.  Return false if none are open.
+    static closeTopmost()
+    {
+        let opener = [...this._openDropdowns].pop();
+        if(opener == null)
+            return false;
+
+        opener.visible = false;
+        return true;
+    }
+
     constructor({
         button,
 
@@ -106,6 +120,11 @@ export class DropdownBoxOpener extends Actor
         OpenWidgets.singleton.set(this, value);
 
         if(value)
+            DropdownBoxOpener._openDropdowns.add(this);
+        else
+            DropdownBoxOpener._openDropdowns.delete(this);
+
+        if(value)
         {
             let asDialog = this.asDialog();
             if(window.ppixiv?.mobile)
@@ -157,6 +176,8 @@ export class DropdownBoxOpener extends Actor
             if(this._dropdown == null)
             {
                 this._visible = false;
+                OpenWidgets.singleton.set(this, false);
+                DropdownBoxOpener._openDropdowns.delete(this);
 
                 // If we created a dialog, remove it since we're not going to use it.
                 if(this._dropdownDialog)

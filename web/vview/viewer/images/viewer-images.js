@@ -133,6 +133,10 @@ export default class ViewerImages extends Viewer
         this._slideshowMode = slideshow;
         this._onnextimage = onnextimage;
 
+        // If nothing loads for a long time during a slideshow, give up and move on.
+        if(this._slideshowMode && this._slideshowMode != "loop")
+            this._skipSlideAfter(60000);
+
         // Tell the inpaint editor about the image.
         if(this._imageEditor)
             this._imageEditor.setMediaId(this.mediaId);
@@ -327,10 +331,6 @@ export default class ViewerImages extends Viewer
         if(this._pointerListener)
             this._pointerListener.checkMissedClicks();
 
-        // Don't show low-res previews during slideshows.
-        if(this._slideshowMode)
-            previewUrl = url;
-        
         // If this is a local image, ask LocalAPI whether we should use the preview image for quick
         // loading.  See shouldPreloadThumbs for details.
         if(!LocalAPI.shouldPreloadThumbs(this.mediaId, previewUrl))
@@ -338,8 +338,12 @@ export default class ViewerImages extends Viewer
 
         // The main image can take a long time to load.  Load Pixiv's 1200x1200 image too, so we have something
         // reasonably sharp to show in the meantime.  This doesn't need full image info, so it can start
-        // loading earlier.  This is null for local images and slideshows.
+        // loading earlier.  This is null for local images.
         let regularUrl = ppixiv.mobile? null:helpers.pixiv.getRegularImageUrl(previewUrl);
+
+        // Don't show low-res previews during slideshows.
+        if(this._slideshowMode)
+            previewUrl = null;
 
         // Set the image URLs.
         this._imageContainer.setImageUrls({ regularUrl, previewUrl, translationUrl, inpaintUrl });
@@ -407,43 +411,60 @@ export default class ViewerImages extends Viewer
             }
         }
 
+        // If we're in slideshow mode, we aren't using the preview image, so wait for the regular image.
+        if(this._slideshowMode && !imageReady)
+        {
+            await regularImagePromise;
+            signal.throwIfAborted();
+        }
+
         // If the main image is already ready, show it.  Otherwise, show the preview image, unless we're
         // already showing the regular image.
         if(imageReady)
             this._imageContainer.displayedImage = "main";
-        else if(this._imageContainer.displayedImage != "regular")
+        else if(this._imageContainer.displayedImage != "regular" && !this._slideshowMode)
             this._imageContainer.displayedImage = "preview";
 
-        // Let our caller know that we're showing something.
-        this.ready.accept(true);
+        // If we're still waiting for something to display in a slideshow, we'll do this once the main image
+        // is ready.  Don't start the slide's animation while there's nothing visible.
+        if(this._imageContainer.displayedImage != null)
+        {
+            // Let our caller know that we're showing something.
+            this.ready.accept(true);
 
-        // See if we have an animation to run.
-        this._refreshAnimation();
+            // See if we have an animation to run.
+            this._refreshAnimation();
+        }
 
         // If the main image is already being displayed, we're done.
         if(this._imageContainer.displayedImage == "main")
-        {
-            // XXX: awkward special case
-            this.pauseAnimation = false;
             return;
-        }
 
         // If we don't have a main URL, stop here.  We only have the preview to display.
         if(url == null)
             return;
 
-        // If we're in slideshow mode, we aren't using the preview image.  Pause the animation
-        // until we actually display an image so it doesn't run while there's nothing visible.
-        if(this._slideshowMode)
-            this.pauseAnimation = true;
-
-        // Start loading the main image if we were waiting for smaller ones.  Do this even if they failed.
+        // Start loading the main image if we were waiting for smaller ones.  Do this even if they failed,
+        // and don't wait forever if one of them gets stuck.
         if(delayMainImage)
         {
-            await helpers.other.waitForImageLoad(this._imageContainer.regularImage);
+            let waitForSmallImages = async() => {
+                await helpers.other.waitForImageLoad(this._imageContainer.regularImage);
+
+                // If it failed during a slideshow, there's nothing on the screen, so don't wait for the others.
+                if(this._slideshowMode && this._imageContainer.displayedImage == null)
+                    return;
+
+                await ImagePreloader.singleton.waitForSmallImages({ signal });
+            };
+            await helpers.other.awaitWithTimeout(waitForSmallImages(), 15000);
             signal.throwIfAborted();
-            await ImagePreloader.singleton.waitForSmallImages({ signal });
-            signal.throwIfAborted();
+
+            // If we've already moved on and we're only waiting for the next image to be ready, don't slow it
+            // down by loading this one.
+            if(ImagePreloader.singleton.currentMediaId != this.mediaId)
+                return;
+
             this._imageContainer.setMainImageUrl(url);
         }
 
@@ -456,7 +477,13 @@ export default class ViewerImages extends Viewer
             // and we'll clear the image ourselves when we're actually shut down.
             let result = await helpers.other.waitForImageLoad(this._imageContainer.mainImage);
             if(result != null)
+            {
+                // If we don't have anything to show in a slideshow, move on.  Wait a bit, so we don't skip
+                // through everything if we're offline.
+                if(this._slideshowMode && this._slideshowMode != "loop" && !signal.aborted)
+                    this._skipSlideAfter(5000);
                 return;
+            }
 
             signal.throwIfAborted();
         }
@@ -479,10 +506,26 @@ export default class ViewerImages extends Viewer
         await decodePromise;
         signal.throwIfAborted();
 
-        // If we paused an animation, resume it.
-        this.pauseAnimation = false;
-
+        let wasDisplaying = this._imageContainer.displayedImage != null;
         this._imageContainer.displayedImage = "main";
+
+        // If we were waiting for this in a slideshow, start the slide.
+        if(!wasDisplaying)
+        {
+            this.ready.accept(true);
+            this._refreshAnimation();
+        }
+    }
+
+    // Go to the next slide if we're still not displaying anything after a while.
+    async _skipSlideAfter(ms)
+    {
+        await helpers.other.sleep(ms);
+        if(this.shutdownSignal.aborted || this._imageContainer.displayedImage != null)
+            return;
+
+        console.log("Skipping a slide that didn't load:", this.mediaId);
+        this._onnextimage?.(this);
     }
 
     // Wait for the regular image and display it, unless the main image is displayed first.
@@ -503,12 +546,12 @@ export default class ViewerImages extends Viewer
         try {
             await regularImage.decode();
         } catch(e) {
-            // The image failed to load, or it was removed because we don't need it anymore.
-            return;
+            // This can fail even if the image is OK, for example if the window is covered by another one.  We
+            // can still display it, so check if it's really loaded below.
         }
 
-        // Stop if we were shut down or the image was changed while we were waiting.
-        if(this.shutdownSignal.aborted || regularImage.src != url)
+        // Stop if we were shut down or the image was changed while we were waiting, or if it didn't load.
+        if(this.shutdownSignal.aborted || regularImage.src != url || !imageContainer.regularImageComplete)
             return;
 
         if(imageContainer.displayedImage != "main")
@@ -1300,6 +1343,10 @@ export default class ViewerImages extends Viewer
     // Start a pan/zoom animation.  If it's already running, update it in place.
     _refreshAnimation()
     {
+        // If we're waiting for the first image in a slideshow, we'll be called again when it's displayed.
+        if(this._slideshowMode && this._imageContainer.displayedImage == null)
+            return;
+
         // Create the animation.
         let { animationMode, animation } = this._createCurrentAnimation();
         if(animation == null)
@@ -1394,7 +1441,7 @@ export default class ViewerImages extends Viewer
         if(animation.fadeOut > 0)
         {
             this._animations.fadeOut = Slideshow.makeFadeOut(this._imageBox, {
-                duration: animation.fadeIn * 1000,
+                duration: animation.fadeOut * 1000,
                 delay: (animation.duration - animation.fadeOut) * 1000,
             });
         }
@@ -1544,27 +1591,6 @@ export default class ViewerImages extends Viewer
     get _animationsRunning()
     {
         return this._animations.main != null;
-    }
-
-    set pauseAnimation(pause)
-    {
-        this._pauseAnimation = pause;
-        this.refreshAnimationPaused();
-    }
-
-    // The animation is paused if we're explicitly paused while loading, or if something is
-    // open over the image and registered with OpenWidgets, like the context menu.
-    refreshAnimationPaused()
-    {
-        // Note that playbackRate is broken on iOS.
-        for(let animation of Object.values(this._animations))
-        {
-            // If an animation is finished, don't restart it, or it'll rewind.
-            if(this._pauseAnimation && animation.playState == "running")
-                animation.pause();
-            else if(!this._pauseAnimation && animation.playState == "paused")
-                animation.play();
-        }
     }
 
     // These zoom helpers are mostly for the popup menu.

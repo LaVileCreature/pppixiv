@@ -25,6 +25,7 @@
 
 import LocalAPI from '/vview/misc/local-api.js';
 import MediaCacheMappings from '/vview/misc/media-cache-mappings.js';
+import LoadErrors from '/vview/misc/load-errors.js';
 import MediaInfo, { MediaInfoEvents }  from '/vview/misc/media-info.js';
 import { helpers } from '/vview/misc/helpers.js';
 
@@ -40,7 +41,7 @@ export default class MediaCache extends EventTarget
 
         // Negative cache to remember illusts that don't exist, so we don't try to
         // load them repeatedly:
-        this._nonexistantMediaIds = { };
+        this._loadErrors = new LoadErrors();
 
         // Promises for ongoing requests:
         this._mediaInfoLoadsFull = {};
@@ -80,7 +81,7 @@ export default class MediaCache extends EventTarget
             return null;
 
         // Stop if we know this illust doesn't exist.
-        if(mediaId in this._nonexistantMediaIds)
+        if(this._loadErrors.has(mediaId))
             return null;
 
         // If we already have the image data, just return it.
@@ -93,7 +94,7 @@ export default class MediaCache extends EventTarget
         if(this._mediaInfoLoadsFull[mediaId] != null)
             return this._mediaInfoLoadsFull[mediaId].then(() => this._mediaInfo[mediaId]);
         if(!full && this._mediaInfoLoadsPartial[mediaId] != null)
-            return this._mediaInfoLoadsPartial[mediaId].then(() => this._mediaInfo[mediaId]);
+            return this._mediaInfoLoadsPartial[mediaId].catch(() => { }).then(() => this._mediaInfo[mediaId]);
         
         // Start the load.  If something's requesting partial info for a single image
         // then we'll almost always need full info too, so we always just load full info
@@ -124,7 +125,19 @@ export default class MediaCache extends EventTarget
     getMediaLoadError(mediaId)
     {
         mediaId = helpers.mediaId.getMediaIdFirstPage(mediaId);
-        return this._nonexistantMediaIds[mediaId];
+        return this._loadErrors.getMessage(mediaId);
+    }
+
+    // Allow loading media that failed to load again, if the user asked us to try again.
+    clearTemporaryErrors()
+    {
+        this._loadErrors.clearTemporary();
+    }
+
+    // Return true if we know that this media ID doesn't exist, so there's no point in trying again.
+    isMediaMissing(mediaId)
+    {
+        return this._loadErrors.isMissing(helpers.mediaId.getMediaIdFirstPage(mediaId));
     }
 
     // Refresh media info for the given media ID.
@@ -153,7 +166,7 @@ export default class MediaCache extends EventTarget
     {
         // Remember that we're loading this ID, and unregister it when it completes.
         this._mediaInfoLoadsFull[mediaId] = loadPromise;
-        this._mediaInfoLoadsFull[mediaId].finally(() => {
+        this._mediaInfoLoadsFull[mediaId].catch(() => { }).finally(() => {
             if(this._mediaInfoLoadsFull[mediaId] === loadPromise)
                 delete this._mediaInfoLoadsFull[mediaId];
         });
@@ -163,7 +176,7 @@ export default class MediaCache extends EventTarget
     {
         // Remember that we're loading this ID, and unregister it when it completes.
         this._mediaInfoLoadsPartial[mediaId] = loadPromise;
-        this._mediaInfoLoadsPartial[mediaId].finally(() => {
+        this._mediaInfoLoadsPartial[mediaId].catch(() => { }).finally(() => {
             if(this._mediaInfoLoadsPartial[mediaId] === loadPromise)
                 delete this._mediaInfoLoadsPartial[mediaId];
         });
@@ -178,7 +191,7 @@ export default class MediaCache extends EventTarget
         mediaId = helpers.mediaId.getMediaIdFirstPage(mediaId);
         let [illustId] = helpers.mediaId.toIllustIdAndPage(mediaId);
 
-        delete this._nonexistantMediaIds[mediaId];
+        this._loadErrors.clear(mediaId);
 
         // If this is a local image, use our API to retrieve it.
         if(helpers.mediaId.isLocal(mediaId))
@@ -213,7 +226,7 @@ export default class MediaCache extends EventTarget
             {
                 let message = illustResult?.message || "Error loading illustration";
                 console.log(`Error loading illust ${illustId}; ${message}`);
-                this._nonexistantMediaIds[mediaId] = message;
+                this._loadErrors.set(mediaId, message, { status: illustResult?.status });
                 return null;
             }
 
@@ -244,12 +257,16 @@ export default class MediaCache extends EventTarget
         if(mangaPromise != null)
         {
             let mangaInfo = await mangaPromise;
+            if(mangaInfo.error)
+                return this._loadingDataFailed(mediaId, mangaInfo);
             mediaInfo.mangaPages = mangaInfo.body;
         }
 
         if(ugoiraPromise != null)
         {
             let ugoiraResult = await ugoiraPromise;
+            if(ugoiraResult.error)
+                return this._loadingDataFailed(mediaId, ugoiraResult);
             mediaInfo.ugoiraMetadata = ugoiraResult.body;
         }
         else
@@ -367,6 +384,15 @@ export default class MediaCache extends EventTarget
         }
     }
 
+    // We loaded an image, but not something else it needs.  Don't store incomplete info, so we'll try again
+    // later.  Don't store the status, since a 404 here doesn't mean the image doesn't exist.
+    _loadingDataFailed(mediaId, { message })
+    {
+        console.log(`Error loading data for ${mediaId}: ${message}`);
+        this._loadErrors.set(mediaId, message || "Error loading illustration");
+        return null;
+    }
+
     // Load partial info for the given media IDs if they're not already loaded.
     //
     // If userId is set, mediaIds is known to be all posts from the same user.  This
@@ -386,7 +412,7 @@ export default class MediaCache extends EventTarget
                 continue;
 
             // Ignore media IDs that have already failed to load.
-            if(!force && this._nonexistantMediaIds[mediaId])
+            if(!force && this._loadErrors.has(mediaId))
                 continue;
 
             // Skip IDs that are already loading.
@@ -411,7 +437,7 @@ export default class MediaCache extends EventTarget
             let loadPromise = this._loadLocalMediaIds(localMediaIds);
 
             // Local API loads always give full info, so register these as full loads.
-            for(let mediaId of mediaIds)
+            for(let mediaId of localMediaIds)
                 this._startedLoadingMediaInfoFull(mediaId, loadPromise);
 
             promises.push(loadPromise);
@@ -420,7 +446,7 @@ export default class MediaCache extends EventTarget
         if(neededMediaIds.length)
         {
             let loadPromise = this._doBatchGetMediaInfo(neededMediaIds, { userId });
-            for(let mediaId of mediaIds)
+            for(let mediaId of neededMediaIds)
                 this._startedLoadingMediaInfoPartial(mediaId, loadPromise);
             promises.push(loadPromise);
         }
@@ -457,7 +483,7 @@ export default class MediaCache extends EventTarget
         if(userId != null)
         {
             let url = `/ajax/user/${userId}/profile/illusts`;
-            let result = await helpers.pixivRequest.get(url, {
+            let result = await helpers.pixivRequest.getOrThrow(url, {
                 "ids[]": illustIds,
                 work_category: "illustManga",
                 is_first_page: "0",
@@ -473,7 +499,7 @@ export default class MediaCache extends EventTarget
             // do: it's missing the AI flag, and only has a boolean value for "bookmarked" and no
             // bookmark data.  However, it seems to be the only API available that can batch
             // load info for a list of unrelated illusts.
-            let result = await helpers.pixivRequest.get("/rpc/illust_list.php", {
+            let result = await helpers.pixivRequest.getOrThrow("/rpc/illust_list.php", {
                 illust_ids: illustIds.join(","),
 
                 // Specifying this gives us 240x240 thumbs, which we want, rather than the 150x150
@@ -491,8 +517,8 @@ export default class MediaCache extends EventTarget
         // keep trying to load them.
         for(let mediaId of mediaIds)
         {
-            if(this._mediaInfo[mediaId] == null && this._nonexistantMediaIds[mediaId] == null)
-                this._nonexistantMediaIds[mediaId] = "Illustration doesn't exist";
+            if(this._mediaInfo[mediaId] == null && !this._loadErrors.has(mediaId))
+                this._loadErrors.set(mediaId, "Illustration doesn't exist", { status: 404 });
         }
     }
 
@@ -554,7 +580,7 @@ export default class MediaCache extends EventTarget
         if(!mediaInfo.success)
         {
             mediaId = helpers.mediaId.getMediaIdFirstPage(mediaId);
-            this._nonexistantMediaIds[mediaId] = mediaInfo.reason;
+            this._loadErrors.set(mediaId, mediaInfo.reason, { status: 404 });
             return null;
         }
 

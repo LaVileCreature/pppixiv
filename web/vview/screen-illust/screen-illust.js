@@ -258,7 +258,16 @@ export default class ScreenIllust extends Screen
             viewerClass = ViewerError;
             let error = ppixiv.mediaCache.getMediaLoadError(mediaId);
             error ??= "Unknown error";
-            options = { ...options, error };
+            options = {
+                ...options,
+                error,
+
+                // The user asked to load this again.  Show it again if we're still on it.
+                onretry: () => {
+                    if(this._active && this._wantedMediaId == mediaId)
+                        this.showImage(mediaId);
+                },
+            };
         }
         else if(earlyIllustData.illustType == 2)
             viewerClass = ViewerUgoira;
@@ -387,6 +396,9 @@ export default class ScreenIllust extends Screen
         if(helpers.mediaId.isLocal(mediaId))
             ppixiv.mediaCache.refreshMediaInfo(mediaId);
 
+        if(earlyIllustData != null)
+            this._rememberSeen(mediaId);
+
         // Tell the preloader about the current image.
         ImagePreloader.singleton.setCurrentImage(mediaId);
 
@@ -395,13 +407,16 @@ export default class ScreenIllust extends Screen
         //
         // If we're not local, limit this when showing the first image, since the most common
         // case is simply viewing a single image and then backing out to the search.  Only load
-        // what we can without API requests or loading more search results.
-        if(!initial || helpers.mediaId.isLocal(mediaId))
+        // what we can without API requests or loading more search results.  This doesn't apply to
+        // slideshows, since we know we'll be showing the next image.
+        let slideshow = helpers.args.location.hash.get("slideshow") != null;
+        if(!initial || slideshow || helpers.mediaId.isLocal(mediaId))
         {
             // getNavigation may block to load more search results.  Run this async without
             // waiting for it.
             (async() => {
-                let newMediaId = await this.getNavigation(this.latestNavigationDirectionDown);
+                let manga = slideshow && ppixiv.settings.get("slideshow_skips_manga")? "skip-to-first":"normal";
+                let newMediaId = await this.getNavigation(slideshow || this.latestNavigationDirectionDown, { manga });
 
                 // Stop if we're not viewing this image anymore.
                 if(this.currentMediaId != mediaId)
@@ -470,6 +485,21 @@ export default class ScreenIllust extends Screen
 
         // Refresh the UI now that we have a new viewer.
         this.refreshUi();
+    }
+
+    // Remember that the user has seen this work once they've looked at it for a moment.
+    async _rememberSeen(mediaId)
+    {
+        let { type, id } = helpers.mediaId.parse(mediaId);
+        if(type != "illust" || id == this._lastSeenIllustId)
+            return;
+
+        await helpers.other.sleep(1000);
+        if(!this._active || this.currentMediaId != mediaId)
+            return;
+
+        this._lastSeenIllustId = id;
+        ppixiv.seenWorks.add(id);
     }
 
     // Take the current viewer out of the screen.  It'll still be active and in the document.
@@ -597,7 +627,17 @@ export default class ScreenIllust extends Screen
         if(ppixiv.settings.get("debounce_wheel") && e.timeDelta != -1 && e.timeDelta < 50)
             return;
         
-        let down = e.deltaY > 0;
+        // Leave ctrl-wheel and pinches alone, since they're used for browser zooming.
+        if(e.ctrlKey)
+            return;
+
+        // Browsers scroll horizontally while shift is pressed, and horizontal scrolling shouldn't do anything
+        // otherwise.
+        let delta = e.shiftKey && e.deltaY == 0? e.deltaX:e.deltaY;
+        if(delta == 0)
+            return;
+
+        let down = delta > 0;
         this.navigateToNext(down, { manga: e.shiftKey? "skip-to-first":"normal" });
     }
 

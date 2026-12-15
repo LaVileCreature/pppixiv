@@ -3,6 +3,7 @@ import Actions from '/vview/misc/actions.js';
 import AsyncLookup from '/vview/actors/async-lookup.js';
 import { DropdownBoxOpener } from '/vview/widgets/dropdown.js';
 import { ConfirmPrompt, TextPrompt } from '/vview/widgets/prompts.js';
+import { parseWebUrl } from '/vview/util/web-url.js';
 import { helpers } from '/vview/misc/helpers.js';
 
 // AsyncLookup to look up user info from a user ID.
@@ -777,7 +778,7 @@ class FollowWidget extends Widget
         //
         // If the webpage link is on a known site, disable the webpage link and add this to the
         // generic links list, so it'll use the specialized icon.
-        let webpageUrl = userInfo?.webpage;
+        let webpageUrl = parseWebUrl(userInfo?.webpage);
         if(webpageUrl != null)
         {
             extraLinks.push({
@@ -794,13 +795,13 @@ class FollowWidget extends Widget
         for(let link of div.querySelectorAll("a"))
         {
             let url = helpers.pixiv.fixPixivLink(link.href);
-            
-            try {
-                url = new URL(url);
-            } catch(e) {
-                console.log("Couldn't parse profile URL:", url);
+            if(url == null)
+            {
+                console.log("Couldn't parse profile URL:", link.href);
                 continue;
             }
+
+            url = new URL(url);
 
             // Figure out a label to use.
             let label = url.hostname;
@@ -899,12 +900,13 @@ class FollowWidget extends Widget
             // Filter out entries with invalid URLs.
             if(url)
             {
-                try {
-                    url = new URL(url);
-                } catch(e) {
+                let parsedUrl = parseWebUrl(url);
+                if(parsedUrl == null)
+                {
                     console.log("Couldn't parse profile URL:", url);
                     continue;
                 }
+                url = parsedUrl;
             }
 
             // Guess link types that weren't supplied.

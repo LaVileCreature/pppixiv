@@ -86,6 +86,9 @@ export default class ZipImageDownloader
         this.onprogress = options.onprogress;
 
         this.startPromise = this.start();
+
+        // If this fails, getNextFrame will throw the error.
+        this.startPromise.catch(() => { });
     }
 
     async start()
@@ -97,9 +100,14 @@ export default class ZipImageDownloader
             signal: this.signal,
         });        
 
-        // If this fails, the error was already logged.  The most common cause is being cancelled.
-        if(response == null)
+        // Just stop if we were cancelled.
+        if(this.signal?.aborted)
             return null;
+
+        if(response == null)
+            throw new Error("Couldn't connect to Pixiv");
+        if(!response.ok)
+            throw new Error(`HTTP ${response.status}`);
 
         // We could also figure out progress from frame numbers, but doing it with the actual
         // amount downloaded is more accurate, and the server always gives us content-length.

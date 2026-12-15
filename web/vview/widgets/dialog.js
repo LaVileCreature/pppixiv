@@ -298,6 +298,9 @@ export default class DialogWidget extends Widget
         if(idx != DialogWidget.activeDialogs.length-1)
             return;
 
+        if(helpers.isComposing(e))
+            return;
+
         if(this._handleKeydown(e))
         {
             e.preventDefault();

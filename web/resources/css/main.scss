@@ -1349,6 +1349,20 @@ body.hide-r18g .r18g { display: none; }
         }
     }
 
+    // This is shown at the end of the results if we stopped loading for some reason.
+    > .load-status {
+        @include simple-text-box();
+        margin-top: 2em;
+        margin-bottom: 2em;
+        padding: .5em 1em;
+        align-items: center;
+        gap: 1em;
+
+        &:not([hidden]) { display: flex; }
+        pointer-events: auto;
+        > .continue-button { cursor: pointer; padding: .25em .75em; }
+    }
+
     // Marker above the last viewed image:
     .last-viewed-image-marker {
         position: absolute;
@@ -1518,6 +1532,23 @@ body.hide-r18g .r18g { display: none; }
 
         &:not(.muted) .muted-text {
             display: none;
+        }
+
+        // Works the user has already viewed.
+        &.seen:not(.muted):not(:hover) .thumb {
+            filter: brightness(0.4);
+        }
+
+        // Works posted since the last visit.
+        .new-work {
+            position: absolute;
+            top: 4px;
+            left: 4px;
+            padding: 2px 8px;
+            border-radius: 6px;
+            color: #fff;
+            background-color: #0060c0;
+            pointer-events: none;
         }
 
         @media(hover: hover) {
@@ -1992,6 +2023,41 @@ body.hide-r18g .r18g { display: none; }
         font-size: 30px;
         color: #000;
         text-shadow: 0px 1px 1px #fff, 0px -1px 1px #fff, 1px 0px 1px #fff, -1px 0px 1px #fff;
+
+        .retry-button {
+            cursor: pointer;
+            text-decoration: underline;
+        }
+    }
+}
+
+// A tag with buttons to add it to the current search or exclude it.
+.tag-with-buttons {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+
+    > .change-search-button {
+        justify-content: center;
+        width: 1.25em;
+        padding: 0;
+        flex-shrink: 0;
+
+        @media(hover: hover) {
+            &:not(:hover) { opacity: 0.6; }
+        }
+    }
+
+    .box-button-row > & {
+        margin: 0 0.25em;
+        gap: 1px;
+
+        > .tag-entry { padding: 0 .25em 0 .5em; }
+    }
+
+    .vertical-list > & {
+        display: flex;
+        > .tag-entry { flex: 1; padding: 0 0.5em; }
     }
 }
 
@@ -2035,7 +2101,7 @@ body.hide-r18g .r18g { display: none; }
         .edit-button, .editing-only { display: none !important; }
     }
 
-    .edit-button, .group-suggestions-button
+    .edit-button, .group-suggestions-button, .check-group-button
     {
         align-items: center;
         justify-content: center;
@@ -2095,6 +2161,16 @@ body.hide-r18g .r18g { display: none; }
             .label, .label-edit {
                 flex: 1;
             }
+
+            .check-group-button { width: auto; padding: 0 .5em; }
+        }
+
+        // The number of new works found by the check button.
+        .entry .new-count {
+            padding: 0 .5em;
+            border-radius: 6px;
+            &:not(:empty) { background-color: #0060c0; color: #fff; }
+            &.message { background: none; color: #aaa; }
         }
 
         // When editing, reduce the padding on the section headers to match the other rows, so

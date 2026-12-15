@@ -23,7 +23,7 @@ export default class DataSource_NewPostsByFollowing extends DataSource
     {
         let currentTag = this.url.searchParams.get("tag") || "";
         let r18 = this.url.pathname == "/bookmark_new_illust_r18.php";
-        let result = await helpers.pixivRequest.get("/ajax/follow_latest/illust", {
+        let result = await helpers.pixivRequest.getOrThrow("/ajax/follow_latest/illust", {
             p: page,
             tag: currentTag,
             mode: r18? "r18":"all",
@@ -38,6 +38,10 @@ export default class DataSource_NewPostsByFollowing extends DataSource
         this.bookmarkTags = data.page.tags;
         this.bookmarkTags.sort((lhs, rhs) => lhs.toLowerCase().localeCompare(rhs.toLowerCase()));
         this.callUpdateListeners();
+
+        // Mark works that were posted since the last visit.
+        await this.updateNewWorks(`following/${r18? "r18":"all"}/${currentTag}`,
+            data.thumbnails.illust.map(({ id }) => id), { page });
 
         // Populate thumbnail data with this data.
         await ppixiv.mediaCache.addMediaInfosPartial(data.thumbnails.illust, "normal");

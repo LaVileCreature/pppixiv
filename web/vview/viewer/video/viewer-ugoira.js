@@ -1,6 +1,6 @@
 import ViewerVideoBase from '/vview/viewer/video/viewer-video-base.js';
 import ZipImagePlayer from '/vview/widgets/zip-image-player.js';
-import { helpers } from '/vview/misc/helpers.js';
+import { helpers, OpenWidgets } from '/vview/misc/helpers.js';
 
 export default class ViewerUgoira extends ViewerVideoBase
 {
@@ -93,7 +93,7 @@ export default class ViewerUgoira extends ViewerVideoBase
             signal: this.abortController.signal,
             autosize: true,
             canvas: this.video,
-            loop: !slideshow,
+            shouldLoop: () => !slideshow || this._keepShowingSlide,
             progress: this.progress,
             onfinished: () => onnextimage(this),
         });            
@@ -103,6 +103,25 @@ export default class ViewerUgoira extends ViewerVideoBase
         this.videoUi.videoChanged({player: this, video: this.player.videoInterface});
 
         this.refreshFocus();
+
+        // If nothing loads for a long time during a slideshow, give up and move on.
+        if(slideshow && slideshow != "loop")
+        {
+            await helpers.other.sleep(60000);
+            if(!this.shutdownSignal.aborted && this._startedPlayingAt == null)
+                onnextimage(this);
+        }
+    }
+
+    // Most animations are much shorter than a slide.  Repeat them until we've been playing for as long as
+    // a still image would be displayed.  Like still images, don't move on while the user has a popup open.
+    get _keepShowingSlide()
+    {
+        if(this.options.slideshow == "loop" || !OpenWidgets.singleton.empty)
+            return true;
+
+        let playedFor = (performance.now() - this._startedPlayingAt) / 1000;
+        return playedFor < ppixiv.settings.get("slideshow_duration");
     }
 
     shutdown()
@@ -183,6 +202,8 @@ export default class ViewerUgoira extends ViewerVideoBase
     // flicker when the first frame is drawn.
     ontimeupdate = () =>
     {
+        this._startedPlayingAt ??= performance.now();
+
         if(this.previewImage)
             this.previewImage.hidden = true;
         this.video.hidden = false;
@@ -201,6 +222,10 @@ export default class ViewerUgoira extends ViewerVideoBase
     // This is sent manually by the UI handler so we can control focus better.
     onkeydown = (e) =>
     {
+        // These are used by other hotkeys.
+        if(e.ctrlKey || e.altKey || e.metaKey)
+            return;
+
         if(e.code >= "Digit1" && e.code <= "Digit9")
         {
             // 5 sets the speed to default, 1234 slow the video down, and 6789 speed it up.

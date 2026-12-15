@@ -20,9 +20,14 @@ import { helpers } from '/vview/misc/helpers.js';
 
 export default class IllustIdList
 {
-    constructor()
+    constructor({
+        // Return a function that returns true for media IDs that shouldn't be shown, or null if nothing
+        // is hidden.  Hidden media IDs are still in the list.
+        getHiddenFilter=() => null,
+    }={})
     {
         this.mediaIdsByPage = new Map();
+        this._getHiddenFilter = getHiddenFilter;
     };
 
     getAllMediaIds()
@@ -138,7 +143,13 @@ export default class IllustIdList
     // If illust_id is null, start at the first loaded illustration.
     getNeighboringMediaId(mediaId, next, options={})
     {
-        for(let i = 0; i < 100; ++i) // sanity limit
+        let isHidden = this._getHiddenFilter();
+
+        // If we're already viewing a hidden post, let the user view the rest of it.
+        let getFirstPage = (mediaId) => mediaId && helpers.mediaId.getMediaIdFirstPage(mediaId);
+        let currentMediaId = getFirstPage(mediaId);
+
+        for(let i = 0; i < (isHidden? 5000:100); ++i) // sanity limit
         {
             mediaId = this._getNeighboringMediaIdInternal(mediaId, next, options);
             if(mediaId == null)
@@ -146,10 +157,36 @@ export default class IllustIdList
 
             // If it's not an illustration, keep looking.
             let { type } = helpers.mediaId.parse(mediaId);
-            if(type == "illust" || type == "file")
+            if(type != "illust" && type != "file")
+                continue;
+
+            let firstPage = getFirstPage(mediaId);
+            if(firstPage == currentMediaId || !isHidden?.(firstPage))
                 return mediaId;
+
+            // Skip the rest of this post.
+            if(options.manga != "skip-to-first")
+                options = { ...options, manga: "skip-past" };
         }
         return null;
+    }
+
+    // Return the first or last media ID that can be viewed, or null if there aren't any.
+    getFirstMediaIdToView()
+    {
+        return this.getNeighboringMediaId(null, true);
+    }
+
+    getLastMediaIdToView()
+    {
+        let mediaId = this.getLastId();
+        if(mediaId == null)
+            return null;
+
+        let { type } = helpers.mediaId.parse(mediaId);
+        if((type == "illust" || type == "file") && !this._getHiddenFilter()?.(mediaId))
+            return mediaId;
+        return this.getNeighboringMediaId(mediaId, false, { manga: "skip-to-first" });
     }
 
     // The actual logic for getNeighboringMediaId, except for skipping entries.
@@ -258,22 +295,26 @@ export default class IllustIdList
     // Return the first ID, or null if we don't have any.
     getFirstId()
     {
-        if(this.mediaIdsByPage.size == 0)
-            return null;
-
-        let firstPage = this.getLowestLoadedPage();
-        return this.mediaIdsByPage.get(firstPage)[0];
+        // Pages can be empty.  See allowEmpty.
+        for(let page of [...this.mediaIdsByPage.keys()].sort((lhs, rhs) => lhs - rhs))
+        {
+            let ids = this.mediaIdsByPage.get(page);
+            if(ids.length > 0)
+                return ids[0];
+        }
+        return null;
     }
 
     // Return the last ID, or null if we don't have any.
     getLastId()
     {
-        if(this.mediaIdsByPage.size == 0)
-            return null;
-
-        let lastPage = this.getHighestLoadedPage();
-        let ids = this.mediaIdsByPage.get(lastPage);
-        return ids[ids.length-1];
+        for(let page of [...this.mediaIdsByPage.keys()].sort((lhs, rhs) => rhs - lhs))
+        {
+            let ids = this.mediaIdsByPage.get(page);
+            if(ids.length > 0)
+                return ids[ids.length-1];
+        }
+        return null;
     }
 
     // Return true if the given page is loaded.

@@ -17,6 +17,9 @@ export default class ViewerError extends Viewer
                     <div class=view-muted-image hidden>
                         View image
                     </div>
+                    <div class=retry-button hidden>
+                        Retry
+                    </div>
                 </div>
             </div>
         `});
@@ -27,6 +30,15 @@ export default class ViewerError extends Viewer
             args.hash.set("view-muted", "1");
             helpers.navigate(args, { addToHistory: false, cause: "override-mute" });
         });
+
+        // Try loading an image that returned an error again.
+        this.root.querySelector(".retry-button").addEventListener("click", async(e) => {
+            this.root.querySelector(".retry-button").hidden = true;
+            this.errorText.innerText = "Loading...";
+            await ppixiv.mediaCache.refreshMediaInfo(this.mediaId);
+            if(!this.shutdownSignal.aborted)
+                this.options.onretry?.();
+        }, this._signal);
 
         this.errorText = this.root.querySelector(".error-text");
 
@@ -58,12 +70,17 @@ export default class ViewerError extends Viewer
         {
             console.log("Showing error view:", error);
             this.errorText.innerText = error;
+            this.root.querySelector(".retry-button").hidden = ppixiv.mediaCache.isMediaMissing(this.mediaId);
             return;
         }
 
         // Show the user's avatar instead of the muted image.
         let mediaInfo = await ppixiv.mediaCache.getMediaInfo(this.mediaId);
-        let userInfo = await ppixiv.userCache.getUserInfo(mediaInfo.userId);
+        let userInfo = await ppixiv.userCache.getUserInfo(mediaInfo?.userId);
+        mediaInfo ??= ppixiv.mediaCache.getMediaInfoSync(this.mediaId, { full: false });
+        if(mediaInfo == null)
+            return;
+
         if(userInfo)
         {
             let img = this.root.querySelector(".muted-image");

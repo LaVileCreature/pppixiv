@@ -70,6 +70,57 @@ function createSettingsWidget({ globalOptions })
             });
         },
 
+        hideAiWorks: () => {
+            return new MenuOptionToggleSetting({
+                ...globalOptions,
+                label: "Hide AI-generated works",
+                setting: "hide_ai_works",
+                explanationEnabled: "Leave them out of all lists",
+            });
+        },
+
+        hideMutedWorks: () => {
+            return new MenuOptionToggleSetting({
+                ...globalOptions,
+                label: "Hide muted works",
+                setting: "hide_muted_works",
+                explanationEnabled: "Leave them out of all lists",
+                explanationDisabled: "Show them without the image",
+            });
+        },
+
+        rememberSeenWorks: () => {
+            return new MenuOptionToggleSetting({
+                ...globalOptions,
+                label: "Dim works you've seen",
+                setting: "remember_seen_works",
+                explanationEnabled: "Remember works after viewing them for a second",
+                explanationDisabled: "Don't remember the works you view",
+            });
+        },
+
+        clearSeenWorks: () => {
+            return new MenuOptionButton({
+                ...globalOptions,
+                label: "Forget works you've seen",
+                onclick: async() => {
+                    let count = ppixiv.seenWorks.size;
+                    if(count == 0)
+                    {
+                        ppixiv.message.show("No works to forget");
+                        return;
+                    }
+
+                    let result = await ConfirmPrompt.prompt({ header: `Forget ${count.toLocaleString()} seen ${count == 1? "work":"works"}?` });
+                    if(!result)
+                        return;
+
+                    await ppixiv.seenWorks.clear();
+                    ppixiv.message.show("Forgot all seen works");
+                },
+            });
+        },
+
         debounceWheel: () => {
             return new MenuOptionToggleSetting({
                 ...globalOptions,
@@ -686,7 +737,13 @@ export class SettingsDialog extends DialogWidget
                 }
                 
                 if(!ppixiv.native)
+                {
                     settingsWidgets.expandMangaPosts();
+                    settingsWidgets.hideAiWorks();
+                    settingsWidgets.hideMutedWorks();
+                    settingsWidgets.rememberSeenWorks();
+                    settingsWidgets.clearSeenWorks();
+                }
             },
             image: () => {
                 settingsWidgets.autoPan();

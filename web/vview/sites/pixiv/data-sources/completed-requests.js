@@ -17,7 +17,7 @@ export default class DataSources_CompletedRequests extends DataSource
         let mode = args.get("mode") || "all";
         let type = args.getPathnameSegment(2); // "illust" in "request/complete/illust"
 
-        let result = await helpers.pixivRequest.get(`/ajax/commission/page/request/complete/${type}`, {
+        let result = await helpers.pixivRequest.getOrThrow(`/ajax/commission/page/request/complete/${type}`, {
             mode,
             p: page,
             lang: "en",
@@ -43,8 +43,10 @@ export default class DataSources_CompletedRequests extends DataSource
         {
             // This has info for the request, like the requester and request text, but we just show these
             // as regular posts.
-            let request = request_data[requestId];
-            let request_post_id = request.postWork.postWorkId;
+            let request_post_id = request_data[requestId]?.postWork?.postWorkId;
+            if(request_post_id == null)
+                continue;
+
             let mediaId = helpers.mediaId.fromIllustId(request_post_id);
 
             // This returns a lot of post IDs that don't exist.  Why are people deleting so many of these?
@@ -55,7 +57,8 @@ export default class DataSources_CompletedRequests extends DataSource
             mediaIds.push(mediaId);
         }
 
-        return { mediaIds };
+        // If all of the posts on this page were deleted, we're not at the end of the results.
+        return { mediaIds, allowEmpty: requestIds.length > 0 };
     }
 }
 

@@ -80,13 +80,77 @@ export function getTierSearch(tags, tier)
 }
 
 // If tiers can't be used with a search, return the reason.  Otherwise, return null.
+//
+// "already-tiered" searches only return popular works to begin with, so they should be searched completely.
 export function getTiersUnsupportedReason({ tags, searchMode })
 {
     if(searchMode == "tc")
         return "title-search";
     if(/\d+users入り/.test(tags))
         return "already-tiered";
+
+    // Exact tag searches only match the plain users入り tags, and most works have tags like "TAG1000users入り".
+    // We search for regular tags and check the results with hasExactTags instead, but it only handles simple
+    // searches.
+    if(searchMode == "tag_full" && /(^|[\s　])or([\s　]|$)|[()]/i.test(tags))
+        return "exact-groups";
     return null;
+}
+
+// Return true if a work has every tag in a search.  Tags that start with "-" are ignored, since Pixiv
+// has already left those out.
+export function hasExactTags(workTags, search)
+{
+    let normalize = (tag) => tag.normalize("NFKC").toLowerCase();
+    workTags = new Set(workTags.map(normalize));
+    return search.split(/[\s　]+/).every((tag) => tag == "" || tag.startsWith("-") || workTags.has(normalize(tag)));
+}
+
+// The ways to order works inside a block.
+export const rankModes = Object.freeze(["bookmarks", "day", "view"]);
+
+// Return the number to sort a work by.  Works with unknown counts are guessed from their tag.
+//
+// Bookmarks per day assumes that works are at least a day old, so new works with a few bookmarks don't
+// go to the top.  Bookmarks per view pulls works with few views towards a normal amount for the same reason.
+export function getRankValue({ bookmarkCount, viewCount, createDate, tier }, { rank="bookmarks", now=Date.now() }={})
+{
+    if(rank == "view")
+    {
+        if(bookmarkCount == null || viewCount == null)
+            return 0;
+
+        const typicalRate = 0.05, smoothing = 2000;
+        return (bookmarkCount + typicalRate*smoothing) / (viewCount + smoothing);
+    }
+
+    let bookmarks = bookmarkCount ?? tier ?? 0;
+    if(rank == "day")
+    {
+        // This is NaN if we don't have a valid date.
+        let days = (now - Date.parse(createDate)) / (24*60*60*1000);
+        return bookmarks / Math.max(days || 1, 1);
+    }
+
+    return bookmarks;
+}
+
+// Return the text to show on a work's thumbnail, or null if we don't have its count.
+export function getRankLabel({ bookmarkCount, viewCount, createDate }, { rank="bookmarks", now=Date.now() }={})
+{
+    if(bookmarkCount == null)
+        return null;
+
+    if(rank == "view" && viewCount > 0)
+        return `${(100 * bookmarkCount / viewCount).toFixed(1)}%`;
+
+    if(rank == "day")
+    {
+        let perDay = getRankValue({ bookmarkCount, createDate }, { rank, now });
+        return `${perDay >= 10? Math.round(perDay).toLocaleString():perDay.toFixed(1)}/day`;
+    }
+
+    return bookmarkCount.toLocaleString();
 }
 
 export default class PopularitySort
@@ -97,6 +161,12 @@ export default class PopularitySort
 
         // If false, only use the regular search, even in hybrid mode.
         useTiers=true,
+
+        // If true, load the whole regular search after the tiers, and not just tailMaxPages.
+        loadWholeSearch=false,
+
+        // How to order works inside each block: one of rankModes.
+        rank="bookmarks",
 
         // Load a search page: fetchPage({ tier, page, signal, retry }).  If tier is null, load the regular
         // search.  If retry is true, we've already loaded this page and didn't get what we expected.  Returns:
@@ -115,8 +185,11 @@ export default class PopularitySort
         // IDs to counts, with null for unknown counts.
         getCounts,
 
-        // This is called with the works in a block before looking up their bookmark counts.  Some of them
-        // may be left out of the results if they don't have enough bookmarks.
+        // Return the number of views for an illust ID, after it's been returned by getCounts.
+        getViewCount=() => null,
+
+        // This is called with the works in a block before looking up their bookmark counts, not including
+        // ones that probably don't have enough bookmarks.
         onBlockGathered=() => { },
 
         // Return the number of works that getCounts would have to make requests for.
@@ -125,12 +198,17 @@ export default class PopularitySort
         // This is called with { type, ... } when there's something to tell the user.
         onStatus=() => { },
 
+        now=() => Date.now(),
+
         config={},
     })
     {
         this._config = { ...popularitySortDefaults, ...config };
         this._fetchPage = fetchPage;
         this._getCounts = getCounts;
+        this._getViewCount = getViewCount;
+        this._rank = rank;
+        this._now = now;
         this._countUncached = countUncached;
         this._onBlockGathered = onBlockGathered;
         this._onStatus = onStatus;
@@ -150,6 +228,8 @@ export default class PopularitySort
 
         if(mode == "crawl")
             this._sources.push({ tier: null, blockPages: crawlBlockPages, fullMaxPages: crawlBlockPages, maxPages: crawlMaxPages });
+        else if(loadWholeSearch)
+            this._sources.push({ tier: null, blockPages: tailBlockPages, fullMaxPages: fullTierMaxPages, maxPages: Infinity });
         else if(tailMaxPages > 0)
             this._sources.push({ tier: null, blockPages: tailBlockPages, fullMaxPages: tailBlockPages, maxPages: tailMaxPages });
 
@@ -171,8 +251,8 @@ export default class PopularitySort
         this._lastBlock = Promise.resolve();
     }
 
-    // Return the next block of works: [{ illustId, mediaId, createDate, bookmarkCount }].  Return
-    // null if there are no more.
+    // Return the next block of works: [{ illustId, mediaId, createDate, bookmarkCount, viewCount }].
+    // Return null if there are no more.
     //
     // If this throws an exception or is aborted, calling it again will retry the same block.
     nextBlock({ signal=null }={})
@@ -367,11 +447,13 @@ export default class PopularitySort
 
     async _sortBlock({ works, sources }, { signal })
     {
-        this._onBlockGathered(works);
+        // We'll probably leave out works that are tagged below the minimum.
+        let { minBookmarks } = this._config;
+        this._onBlockGathered(works.filter(({ tier }) => minBookmarks == 0 || tier >= minBookmarks));
 
         // If this block isn't sorted, leave it in search order.
         if(!this._isSorted(sources[0]))
-            return works.map((work) => ({ ...work, bookmarkCount: null }));
+            return works.map((work) => ({ ...work, bookmarkCount: null, viewCount: null }));
 
         let popularWorks = await this._getPopularWorks({ signal });
         let blockIds = new Set(works.map(({ illustId }) => illustId));
@@ -391,12 +473,16 @@ export default class PopularitySort
         works = [...works, ...popularWorks].map((work) => ({
             ...work,
             bookmarkCount: counts.get(work.illustId) ?? null,
+            viewCount: this._getViewCount(work.illustId) ?? null,
         }));
 
-        // If we couldn't get a count, guess based on the tag.  Put newer works first if they're the same.
-        let sortKey = ({ bookmarkCount, tier }) => bookmarkCount ?? tier ?? 0;
-        works = works.filter((work) => sortKey(work) >= this._config.minBookmarks);
-        works.sort((lhs, rhs) => sortKey(rhs) - sortKey(lhs) || Number(rhs.illustId) - Number(lhs.illustId));
+        // If we couldn't get a count, we don't know if it has enough bookmarks, so don't hide it.
+        works = works.filter(({ bookmarkCount }) => bookmarkCount == null || bookmarkCount >= minBookmarks);
+
+        // Put newer works first if they're the same.
+        let now = this._now();
+        let sortKeys = new Map(works.map((work) => [work, getRankValue(work, { rank: this._rank, now })]));
+        works.sort((lhs, rhs) => sortKeys.get(rhs) - sortKeys.get(lhs) || Number(rhs.illustId) - Number(lhs.illustId));
         return works;
     }
 

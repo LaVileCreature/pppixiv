@@ -1,7 +1,7 @@
 // Run with: node --test test/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import PopularitySort, { getTierSearch, getTiersUnsupportedReason } from '../web/vview/sites/pixiv/data-sources/popularity-sort.js';
+import PopularitySort, { getTierSearch, getTiersUnsupportedReason, hasExactTags, getRankValue, getRankLabel } from '../web/vview/sites/pixiv/data-sources/popularity-sort.js';
 
 // Make a fake site.  searches is { tier: [[illustId, bookmarks], ...] }, with the regular search under "plain".
 //
@@ -65,6 +65,10 @@ test("tier searches", () => {
     assert.equal(getTiersUnsupportedReason({ tags: "a", searchMode: "tag" }), null);
     assert.equal(getTiersUnsupportedReason({ tags: "a", searchMode: "tc" }), "title-search");
     assert.equal(getTiersUnsupportedReason({ tags: "a 500users入り", searchMode: "tag" }), "already-tiered");
+    assert.equal(getTiersUnsupportedReason({ tags: "a -b", searchMode: "tag_full" }), null);
+    assert.equal(getTiersUnsupportedReason({ tags: "origin", searchMode: "tag_full" }), null);
+    assert.equal(getTiersUnsupportedReason({ tags: "a OR b", searchMode: "tag_full" }), "exact-groups");
+    assert.equal(getTiersUnsupportedReason({ tags: "(a b)", searchMode: "tag_full" }), "exact-groups");
 });
 
 test("small tiers are merged into one sorted block, and the regular search isn't", async() => {
@@ -367,4 +371,71 @@ test("works are reported before their counts are loaded", async() => {
     });
     await site.sort.nextBlock();
     assert.deepEqual(events, [[1, 2], "counts"]);
+});
+
+test("exact tags", () => {
+    assert(hasExactTags(["初音ミク", "VOCALOID", "1000users入り"], "初音ミク vocaloid"));
+    assert(hasExactTags(["Ａ"], " a　-b "));
+    assert(!hasExactTags(["初音ミクV3"], "初音ミク"));
+    assert(!hasExactTags(["a"], "a b"));
+});
+
+test("works with unknown counts aren't hidden by a minimum", async() => {
+    let site = makeSite({
+        1000: [[1, 1500], [2, 1200]],
+        500: [[3, 2000]],
+        plain: [[4, 10], [5, 3000]],
+    }, { config: { minBookmarks: 1000 } });
+    site.counts.delete("2");
+    site.counts.delete("3");
+    let blocks = await readAll(site.sort);
+    assert.deepEqual(blocks.map(ids), [[1, 2, 3], [5]]);
+    assert.equal(site.statuses.some(({ type }) => type == "gave-up"), false);
+});
+
+test("only works that will probably be shown are reported early", async() => {
+    let gathered = [];
+    let onBlockGathered = (works) => gathered.push(ids(works));
+    let searches = { 1000: [[1, 1500]], 500: [[2, 700]], plain: [[3, 5]] };
+    await readAll(makeSite(searches, { onBlockGathered }).sort);
+    assert.deepEqual(gathered, [[1, 2], [3]]);
+
+    gathered = [];
+    await readAll(makeSite(searches, { onBlockGathered, config: { minBookmarks: 1000 } }).sort);
+    assert.deepEqual(gathered, [[1], []]);
+});
+
+test("the whole search can be loaded without tiers", async() => {
+    let site = makeSite({ plain: range(1, 900, (i) => i) }, { useTiers: false, loadWholeSearch: true });
+    let blocks = await readAll(site.sort);
+    assert.equal(blocks.flat().length, 900);
+    assert(blocks.every((block) => block.length <= 120));
+    blocks.forEach(assertSorted);
+    assert.deepEqual(site.statuses.filter(({ type }) => type != "searching" && type != "counting"), []);
+});
+
+test("ranking by bookmarks per day and per view", async() => {
+    let now = Date.parse("2026-12-15T00:00:00Z");
+    let daysAgo = (days) => new Date(now - days * 24*60*60*1000).toISOString();
+
+    // New works are treated as if they're a day old.
+    assert.equal(getRankValue({ bookmarkCount: 50, createDate: daysAgo(0.01) }, { rank: "day", now }), 50);
+    assert.equal(getRankValue({ bookmarkCount: 1000, createDate: daysAgo(100) }, { rank: "day", now }), 10);
+    assert.equal(getRankValue({ bookmarkCount: 5, createDate: "invalid" }, { rank: "day", now }), 5);
+    assert.equal(getRankValue({ bookmarkCount: null, tier: 100, createDate: daysAgo(10) }, { rank: "day", now }), 10);
+
+    // A few bookmarks from a few views isn't better than many bookmarks from many views.
+    let small = { bookmarkCount: 5, viewCount: 10 }, large = { bookmarkCount: 5000, viewCount: 25000 };
+    assert(getRankValue(small, { rank: "view" }) < getRankValue(large, { rank: "view" }));
+
+    assert.equal(getRankLabel(large, { rank: "view" }), "20.0%");
+    assert.equal(getRankLabel({ bookmarkCount: 25, createDate: daysAgo(10) }, { rank: "day", now }), "2.5/day");
+    assert.equal(getRankLabel({ bookmarkCount: null }, { rank: "day", now }), null);
+
+    let views = { 1: 100000, 2: 5000, 3: null };
+    let options = { rank: "view", getViewCount: (illustId) => views[illustId] };
+    let site = makeSite({ 1000: [[1, 5000], [2, 1500], [3, 9000]], plain: [] }, options);
+    let blocks = await readAll(site.sort);
+    assert.deepEqual(blocks.map(ids), [[2, 1, 3]]);
+    assert.equal(blocks[0][0].viewCount, 5000);
 });

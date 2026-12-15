@@ -1,7 +1,56 @@
 // A list of tags, with translations in popups where available.
 
 import Widget from '/vview/widgets/widget.js';
+import { changeSearchTag } from '/vview/misc/search-tags.js';
 import { helpers } from '/vview/misc/helpers.js';
+
+// Create a link to search for a tag.  If the user is viewing a search, add buttons to add the tag to the search
+// or exclude it.
+export function createTagLink({ tag, label, link })
+{
+    let a = helpers.createBoxLink({
+        label,
+        classes: ["tag-entry"],
+        link,
+        asElement: true,
+    });
+    a.dataset.tag = tag;
+
+    let search = getCurrentSearch();
+    if(link == null || search == null)
+        return a;
+
+    let root = document.createElement("div");
+    root.className = "tag-with-buttons";
+    root.appendChild(a);
+
+    for(let exclude of [false, true])
+    {
+        let newSearch = changeSearchTag(search, tag, { exclude });
+        if(newSearch == null)
+            continue;
+
+        root.appendChild(helpers.createBoxLink({
+            label: exclude? "−":"+",
+            popup: exclude? "Exclude from search":"Add to search",
+            classes: ["change-search-button"],
+
+            // This keeps the search's sort and filters.
+            link: helpers.getArgsForTagSearch(newSearch, ppixiv.plocation),
+            asElement: true,
+        }));
+    }
+
+    return root;
+}
+
+// If the user is viewing a tag search, or an image in one, return the search.
+export function getCurrentSearch()
+{
+    if(ppixiv.native || helpers.pixiv.getPageTypeFromUrl(ppixiv.plocation) != "search")
+        return null;
+    return helpers.pixiv.getSearchTagsFromUrl(ppixiv.plocation) || null;
+}
 
 export default class TagListWidget extends Widget
 {
@@ -56,24 +105,24 @@ export default class TagListWidget extends Widget
         else if(showR18)
             tags.splice(0, 0, {tag: "R-18"});
 
-        // Short circuit if the tag list isn't changing, since IndexedDB is really slow.
-        if(this._currentTags != null && JSON.stringify(this._currentTags) == JSON.stringify(tags))
+        // Short circuit if the tag list isn't changing, since IndexedDB is really slow.  The links depend on
+        // the page we're on.
+        let key = JSON.stringify([tags, ppixiv.plocation.search, getCurrentSearch()]);
+        if(this._currentKey == key)
             return;
 
         // Look up tag translations.
-        let tagList = tags;
+        this._currentKey = key;
         let translatedTags = await ppixiv.tagTranslations.getTranslations(this.mediaInfo.tagList, "en");
         
         // Stop if the tag list changed while we were reading tag translations.
-        if(tagList != tags)
+        if(this._currentKey != key)
             return;
-
-        this._currentTags = tags;
 
         // Remove any old tag list and create a new one.
         helpers.html.removeElements(this.root);
 
-        for(let {tag, ai} of tagList)
+        for(let {tag, ai} of tags)
         {
             if(ai)
                 tag = "AI-generated";
@@ -86,16 +135,7 @@ export default class TagListWidget extends Widget
             if(ai)
                 link = null;
 
-            let a = helpers.createBoxLink({
-                label: translatedTag,
-                classes: ["tag-entry"],
-                link,
-                asElement: true,
-            });
-
-            this.root.appendChild(a);
-
-            a.dataset.tag = tag;
+            this.root.appendChild(createTagLink({ tag, label: translatedTag, link }));
         }
     }
 }

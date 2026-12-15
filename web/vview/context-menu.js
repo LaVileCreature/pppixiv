@@ -19,6 +19,7 @@ import { ViewInExplorerWidget } from '/vview/widgets/local-widgets.js';
 import { IllustWidget } from '/vview/widgets/illust-widgets.js';
 import PointerListener from '/vview/actors/pointer-listener.js';
 import { DropdownBoxOpener } from '/vview/widgets/dropdown.js';
+import DialogWidget from '/vview/widgets/dialog.js';
 import ClickOutsideListener from '/vview/widgets/click-outside-listener.js';
 import Actions from '/vview/misc/actions.js';
 import { getUrlForMediaId } from '/vview/misc/media-ids.js'
@@ -388,6 +389,10 @@ export default class ContextMenu extends Widget
         if(e.target.closest("input, textarea, [contenteditable]"))
             return;
 
+        // Dialogs handle their own keys, and nothing behind them should respond.
+        if(e.defaultPrevented || DialogWidget.activeDialogs.length > 0)
+            return;
+
         // Let the subclass handle events.
         if(this._handleKeyEvent(e))
         {
@@ -669,6 +674,9 @@ export default class ContextMenu extends Widget
             this.clickOutsideListener.shutdown();
             this.clickOutsideListener = null;
         }
+
+        // Forget the image that was clicked, so hotkeys don't affect it after we're closed.
+        this._setTemporaryIllust(null);
     }
 
     cancelEvent = (e) =>
@@ -751,7 +759,15 @@ export default class ContextMenu extends Widget
     get _effectiveUserId()
     {
         // See if getUserIdFromMediaId has loaded the user ID.
-        return this.getUserIdFromMediaId.info.userId;
+        let { userId } = this.getUserIdFromMediaId.info;
+        if(userId != null)
+            return userId;
+
+        // It doesn't load anything while the menu is closed, but the image may have been loaded since then.
+        let mediaId = this._effectiveMediaId;
+        if(mediaId == null)
+            return null;
+        return ppixiv.mediaCache.getMediaInfoSync(mediaId, { full: false })?.userId;
     }
 
     setMediaId(mediaId)
@@ -819,11 +835,24 @@ export default class ContextMenu extends Widget
             mediaId = ppixiv.app.getMediaIdAtElement(node).mediaId;
         }
 
-        // Escape when on the illust view backs out to the search:
-        if(e.code == "Escape" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && screenName == "illust")
+        if(e.code == "Escape" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey)
         {
-            ppixiv.phistory.back();
-            return true;
+            // If a menu is open, close it first.
+            if(this.visible)
+            {
+                this.hide();
+                return true;
+            }
+
+            if(DropdownBoxOpener.closeTopmost())
+                return true;
+
+            // Escape when on the illust view backs out to the search:
+            if(screenName == "illust")
+            {
+                ppixiv.phistory.back();
+                return true;
+            }
         }
 
         // Handle VVbrowser-specific hotkeys.
@@ -894,7 +923,7 @@ export default class ContextMenu extends Widget
 
                 if(mediaInfo.bookmarkData != null)
                 {
-                    ppixiv.message.show("Already bookmarked (^B to remove bookmark)");
+                    ppixiv.message.show("Already bookmarked (Ctrl-Shift-B to remove it)");
                     return;
                 }
 
@@ -956,10 +985,11 @@ export default class ContextMenu extends Widget
 
         if(e.key.toUpperCase() == "F")
         {
-            (async() => {
-                if(userId == null)
-                    return;
+            // If there's nobody to follow, let the browser open its search instead.
+            if(userId == null)
+                return false;
 
+            (async() => {
                 let userInfo = await ppixiv.userCache.getUserInfo(userId, { full: true });
                 if(userInfo == null)
                     return;
@@ -1010,6 +1040,14 @@ export default class ContextMenu extends Widget
         {
             helpers.toggleFullscreen();
             return true;
+        }
+
+        // If the menu isn't open, zoom hotkeys are for the image that's being displayed now, if any.  This
+        // changes when the user navigates.
+        if(!this.visible)
+        {
+            let viewer = ppixiv.app.getDisplayedViewer();
+            this._currentViewer = viewer?.zoomToggle != null? viewer:null;
         }
 
         if(this._isZoomUiEnabled)

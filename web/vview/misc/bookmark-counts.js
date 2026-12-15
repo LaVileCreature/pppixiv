@@ -39,6 +39,11 @@ export const bookmarkCountDefaults = Object.freeze({
     cacheAgeFactor: 1/20,
     minCacheTime: 3*60*60*1000,
     maxCacheTime: 30*24*60*60*1000,
+
+    // If Pixiv returns an error for a work, it's usually a problem with that work, so don't try it again for
+    // unreadableTime.  If maxUnreadable works in a row do this, assume we're being limited instead.
+    unreadableTime: 60*60*1000,
+    maxUnreadable: 4,
 });
 
 // Parse a Retry-After header, which is either a number of seconds or a date.  Return the delay
@@ -73,8 +78,8 @@ export default class BookmarkCounts
         // shared between tabs, they'll share the same limits.
         rateStorage=null,
 
-        // Return the bookmark count for an illust ID if it's already known from somewhere else.
-        getKnownCount=() => null,
+        // Return { bookmarkCount, viewCount } for an illust ID if it's already known from somewhere else.
+        getKnownCounts=() => null,
 
         config={},
     })
@@ -85,13 +90,21 @@ export default class BookmarkCounts
         this._random = random;
         this._storage = storage;
         this._rateStorage = rateStorage;
-        this._getKnownCount = getKnownCount;
+        this._getKnownCounts = getKnownCounts;
         this._config = { ...bookmarkCountDefaults, ...config };
 
-        // illustId -> { bookmarkCount, fetchedAt }.  bookmarkCount is null if the work doesn't exist.
+        // illustId -> { bookmarkCount, viewCount, fetchedAt }.  bookmarkCount is null if the work doesn't
+        // exist.  viewCount isn't set in entries that were saved by older versions.
         this._cache = new Map();
 
+        // illustId -> the time we can try again, for works that Pixiv returned an error for.
+        this._unreadable = new Map();
+
+        // The most recent works that Pixiv returned an error for, without anything else in between.
+        this._unreadableInARow = [];
+
         this._successesInARow = 0;
+        this._pruned = false;
 
         // Rate limiting state.  This is saved to rateStorage, and other tabs may change it, so call
         // _loadRate before using it.
@@ -164,25 +177,33 @@ export default class BookmarkCounts
     }
 
     // Return the number of works that getMany would need to make requests for.
-    async countUncached(works)
+    async countUncached(works, { needViews=false }={})
     {
         // If we're paused, we won't make requests for anything.
         if(this.pausedUntil != null)
             return 0;
 
-        let missing = await this._loadCached(works, new Map());
+        let missing = await this._loadCached(works, new Map(), { needViews });
         return missing.length;
+    }
+
+    // Return the number of views for a work that was returned by getMany, or null if it isn't available.
+    getViewCount(illustId)
+    {
+        return this._getKnownCounts(illustId)?.viewCount ?? this._cache.get(illustId)?.viewCount ?? null;
     }
 
     // Get bookmark counts for a list of { illustId, createDate }.  Return a map from illust IDs
     // to counts.  Counts that aren't available are null.
     //
+    // If needViews is true, also request works if we only know their bookmark count.
+    //
     // onProgress({ done, total, cooldownUntil }) is called as requests finish, and regularly while
     // we're waiting for a rate limit.
-    async getMany(works, { signal=null, onProgress=() => { } }={})
+    async getMany(works, { signal=null, onProgress=() => { }, needViews=false }={})
     {
         let results = new Map();
-        let queue = await this._loadCached(works, results);
+        let queue = await this._loadCached(works, results, { needViews });
         signal?.throwIfAborted();
 
         let total = works.length;
@@ -201,6 +222,7 @@ export default class BookmarkCounts
             // This is only a cache, so keep going if it fails.
             try {
                 await this._storage?.multiSet(data);
+                await this._pruneStorage();
             } catch(e) {
                 console.log("Couldn't save bookmark counts:", e);
             }
@@ -211,10 +233,12 @@ export default class BookmarkCounts
             while(queue.length > 0)
             {
                 let { illustId } = queue.shift();
-                let bookmarkCount = await this._fetchCount(illustId, { signal, onWait: reportProgress });
-                results.set(illustId, bookmarkCount);
-                if(bookmarkCount != null)
-                    unsaved[illustId] = this._cache.get(illustId);
+                let entry = await this._fetchCounts(illustId, { signal, onWait: reportProgress });
+
+                // If this didn't work, we may still have an older count.
+                results.set(illustId, entry?.bookmarkCount ?? results.get(illustId) ?? null);
+                if(entry != null)
+                    unsaved[illustId] = entry;
 
                 ++done;
                 reportProgress();
@@ -241,20 +265,46 @@ export default class BookmarkCounts
         return results;
     }
 
-    // Fill in results from caches, and return the works that still need to be requested.
-    async _loadCached(works, results)
+    // Remove old entries that will never be used again.  Only do this once.
+    async _pruneStorage()
     {
+        if(this._pruned)
+            return;
+
+        this._pruned = true;
+        let oldest = this._now() - this._config.maxCacheTime;
+        await this._storage?.deleteMatching?.((entry) => !(entry?.fetchedAt >= oldest));
+    }
+
+    // Fill in results from caches, and return the works that still need to be requested.
+    async _loadCached(works, results, { needViews })
+    {
+        // Return true if we can use an entry.  If we can only use the bookmark count, store it in case we
+        // can't make a request.
+        let useEntry = (illustId, entry) =>
+        {
+            results.set(illustId, entry.bookmarkCount);
+            return !needViews || entry.bookmarkCount == null || entry.viewCount != null;
+        };
+
         let notInMemory = [];
         for(let work of works)
         {
-            let bookmarkCount = this._getKnownCount(work.illustId);
-            let cached = this._cache.get(work.illustId);
-            if(bookmarkCount != null)
-                results.set(work.illustId, bookmarkCount);
-            else if(cached != null && !this._isExpired(cached, work))
-                results.set(work.illustId, cached.bookmarkCount);
-            else
-                notInMemory.push(work);
+            let { illustId } = work;
+            let known = this._getKnownCounts(illustId);
+            let cached = this._cache.get(illustId);
+            if(known?.bookmarkCount != null && useEntry(illustId, known))
+                continue;
+            if(cached != null && !this._isExpired(cached, work) && useEntry(illustId, cached))
+                continue;
+
+            if(this._now() < this._unreadable.get(illustId))
+            {
+                results.set(illustId, results.get(illustId) ?? null);
+                continue;
+            }
+
+            notInMemory.push(work);
         }
 
         if(notInMemory.length == 0 || this._storage == null)
@@ -271,14 +321,13 @@ export default class BookmarkCounts
         for(let [idx, work] of notInMemory.entries())
         {
             let cached = stored[idx];
-            if(cached == null || this._isExpired(cached, work))
+            if(cached == null || this._isExpired(cached, work) || !useEntry(work.illustId, cached))
             {
                 missing.push(work);
                 continue;
             }
 
             this._cache.set(work.illustId, cached);
-            results.set(work.illustId, cached.bookmarkCount);
         }
         return missing;
     }
@@ -294,8 +343,8 @@ export default class BookmarkCounts
         return now - fetchedAt > cacheTime;
     }
 
-    // Request the count for a single work.  Return null if it isn't available.
-    async _fetchCount(illustId, { signal, onWait })
+    // Request the counts for a single work, and return the new cache entry.  Return null if it isn't available.
+    async _fetchCounts(illustId, { signal, onWait })
     {
         for(let retry = 0; retry <= this._config.maxRetries; ++retry)
         {
@@ -312,8 +361,15 @@ export default class BookmarkCounts
                     signal,
                 });
 
+                // Errors for a single work can be returned as a 403.  If we're being limited, it's usually not JSON.
                 if(response.ok)
                     result = await response.json();
+                else if(response.status == 403)
+                {
+                    result = await response.json().catch(() => null);
+                    if(!result?.error)
+                        result = null;
+                }
             } catch(e) {
                 // Treat network errors and bad responses like server errors.
                 signal?.throwIfAborted();
@@ -322,11 +378,13 @@ export default class BookmarkCounts
 
             // If the work was deleted, remember that so we don't keep asking for it.
             let status = response?.status ?? 0;
-            let bookmarkCount = result?.error? null:result?.body?.bookmarkCount ?? null;
+            let { bookmarkCount=null, viewCount=null } = (result?.error? null:result?.body) ?? {};
             if(bookmarkCount == null && status != 404)
             {
-                // Pixiv sometimes reports errors in a successful response.  We can't tell what they are, so
-                // assume the worst and slow down.
+                // If Pixiv responded normally and said that something is wrong, it's probably just this work.
+                if(result != null && this._foundUnreadable(illustId))
+                    return null;
+
                 let rateLimited = status == 429 || status == 403 || status == 200;
                 let retryAfter = parseRetryAfter(response?.headers.get("Retry-After"), this._now());
                 this._requestFailed({ startedAt, retry, retryAfter, rateLimited });
@@ -335,11 +393,31 @@ export default class BookmarkCounts
 
             this._requestSucceeded();
 
-            this._cache.set(illustId, { bookmarkCount, fetchedAt: this._now() });
-            return bookmarkCount;
+            let entry = { bookmarkCount, viewCount, fetchedAt: this._now() };
+            this._cache.set(illustId, entry);
+            return entry;
         }
 
         return null;
+    }
+
+    // Pixiv returned an error for a work.  Return true if it looks like a problem with the work.  If too many
+    // works in a row do this, we're probably being limited, so return false.
+    _foundUnreadable(illustId)
+    {
+        if(!this._unreadableInARow.includes(illustId))
+            this._unreadableInARow.push(illustId);
+
+        if(this._unreadableInARow.length < this._config.maxUnreadable)
+        {
+            this._unreadable.set(illustId, this._now() + this._config.unreadableTime);
+            return true;
+        }
+
+        // There was probably nothing wrong with the others either.
+        for(let otherIllustId of this._unreadableInARow)
+            this._unreadable.delete(otherIllustId);
+        return false;
     }
 
     // Wait until we can start a request.  Return false if we've stopped making requests.
@@ -371,6 +449,8 @@ export default class BookmarkCounts
 
     _requestSucceeded()
     {
+        this._unreadableInARow = [];
+
         if(this._loadRate().failuresInARow > 0)
         {
             this._rate.failuresInARow = 0;

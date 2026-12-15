@@ -10,6 +10,7 @@
 import DataSource, { PaginateMediaIds, TagDropdownWidget } from '/vview/sites/data-source.js';
 import Widget from '/vview/widgets/widget.js';
 import SavedSearchTags from '/vview/misc/saved-search-tags.js';
+import PopularityPages, { setupRankDropdown } from '/vview/sites/pixiv/data-sources/popularity-pages.js';
 import { DropdownMenuOpener } from '/vview/widgets/dropdown.js';
 import { helpers } from '/vview/misc/helpers.js';
 
@@ -35,9 +36,35 @@ export default class DataSources_Artist extends DataSource
 
         url = url.toString();
         super({url, ...args});
+
+        // This is created when it's first used.  See _createPopularityPages.
+        this._popularityPages = null;
     }
 
-    get supportsStartPage() { return true; }
+    // The popularity sort's pages don't match up with Pixiv's pages.
+    get supportsStartPage() { return !this._sortByPopularity; }
+
+    // Return true if we're sorting by bookmarks.  This is in the hash, so it's not sent to Pixiv.
+    get _sortByPopularity() { return this.args.hash.get("order") == "popular"; }
+
+    // Each page of our popularity sort can take several seconds to load.
+    get preloadDistance() { return this._sortByPopularity? 15:super.preloadDistance; }
+
+    shutdown()
+    {
+        super.shutdown();
+        this.interruptLoading();
+    }
+
+    interruptLoading()
+    {
+        this._popularityPages?.interrupt();
+    }
+
+    getThumbnailLabel(mediaId)
+    {
+        return this._popularityPages?.getThumbnailLabel(mediaId);
+    }
 
     get viewingUserId()
     {
@@ -79,6 +106,12 @@ export default class DataSources_Artist extends DataSource
         // other requests in parallel.
         let userInfoPromise = this._loadUserInfo();
 
+        if(this._sortByPopularity)
+        {
+            this._popularityPages ??= await this._createPopularityPages();
+            return await this._popularityPages.loadPage();
+        }
+
         let args = new helpers.args(this.url);
         let tag = this.currentTag;
         if(tag == null)
@@ -104,46 +137,129 @@ export default class DataSources_Artist extends DataSource
         }
         else
         {
-            // We're filtering by tag.
-            let type = args.query.get("type");
-
-            // For some reason, this API uses a random field in the URL for the type instead of a normal
-            // query parameter.
-            let typeForUrl =
-                type == null? "illustmanga":
-                type == "illust"?"illusts":
-                "manga";
-
-            let requestUrl = `/ajax/user/${this.viewingUserId}/${typeForUrl}/tag`;
-            let result = await helpers.pixivRequest.get(requestUrl, {
-                tag: tag,
-                offset: (page-1)*48,
-                limit: 48,
-            });
-
-            // Wait until we have user info.  Doing this here allows the two API requests to run
-            // in parallel, but we need the result below.
-            await userInfoPromise;
-
-            // This data doesn't have profileImageUrl or userName.  That's presumably because it's
-            // used on user pages which get that from user data, but this seems like more of an
-            // inconsistency than an optimization.  Fill it in for mediaInfo.
-            for(let item of result.body.works)
-            {
-                item.userName = this.userInfo.name;
-                item.profileImageUrl = this.userInfo.imageBig;
-            }
-
-            let mediaIds = [];
-            for(let illustData of result.body.works)
-                mediaIds.push(helpers.mediaId.fromIllustId(illustData.id)); 
-
-            await ppixiv.mediaCache.addMediaInfosPartial(result.body.works, "normal");
-
+            let { mediaIds } = await this._loadTagPage({ tag, page, userInfoPromise });
             return { mediaIds };
         }
     }
-    
+
+    // For some reason, APIs for tags use a random field in the URL for the type instead of a normal query
+    // parameter.
+    get _typeForTagUrls()
+    {
+        let type = this.viewingType;
+        return type == "illustrations"? "illusts":
+            type == "manga"? "manga":
+            "illustmanga";
+    }
+
+    // Load a page of works with the given tag.  Return their media IDs and the total number of works.
+    async _loadTagPage({ tag, page, userInfoPromise })
+    {
+        let requestUrl = `/ajax/user/${this.viewingUserId}/${this._typeForTagUrls}/tag`;
+        let result = await helpers.pixivRequest.getOrThrow(requestUrl, {
+            tag: tag,
+            offset: (page-1)*48,
+            limit: 48,
+        });
+
+        // Wait until we have user info.  Doing this here allows the two API requests to run
+        // in parallel, but we need the result below.
+        await userInfoPromise;
+
+        // This data doesn't have profileImageUrl or userName.  That's presumably because it's
+        // used on user pages which get that from user data, but this seems like more of an
+        // inconsistency than an optimization.  Fill it in for mediaInfo.
+        for(let item of result.body.works)
+        {
+            item.userName = this.userInfo?.name;
+            item.profileImageUrl = this.userInfo?.imageBig;
+        }
+
+        let mediaIds = [];
+        for(let illustData of result.body.works)
+            mediaIds.push(helpers.mediaId.fromIllustId(illustData.id));
+
+        await ppixiv.mediaCache.addMediaInfosPartial(result.body.works, "normal");
+
+        return { mediaIds, total: result.body.total };
+    }
+
+    // Create our own popularity sort for this artist.  See popularity-sort.js.
+    //
+    // The artist's most popular works are usually tagged with "1000users入り" and so on, so we load those
+    // first.  The rest are sorted in blocks, newest first.
+    async _createPopularityPages()
+    {
+        const worksPerPage = 48, exactMaxPages = 2;
+        let userInfoPromise = this._loadUserInfo();
+        let tag = this.currentTag;
+
+        // Map from tiers to a list of { tag, page } to load for it.  An artist usually has several tags with
+        // the same number, like "TAG1000users入り" for each series they draw.
+        let pagesForTier = new Map();
+        let allPages = null;
+        if(tag == null)
+        {
+            allPages = PaginateMediaIds(await this.loadAllResults(), worksPerPage);
+            if(allPages.length > exactMaxPages)
+            {
+                for(let { tag, cnt } of await this._getTagCounts())
+                {
+                    let tier = parseInt(tag.match(/(\d+)users入り$/)?.[1]);
+                    if(!tier)
+                        continue;
+
+                    if(!pagesForTier.has(tier))
+                        pagesForTier.set(tier, []);
+                    for(let page = 1; page <= Math.ceil(cnt / worksPerPage); ++page)
+                        pagesForTier.get(tier).push({ tag, page });
+                }
+            }
+        }
+
+        let fetchPage = async({ tier, page }) =>
+        {
+            if(tier != null)
+            {
+                let pages = pagesForTier.get(tier);
+                let { mediaIds } = await this._loadTagPage({ ...pages[page-1], userInfoPromise });
+                return { mediaIds, lastPage: pages.length };
+            }
+
+            if(tag != null)
+            {
+                let { mediaIds, total } = await this._loadTagPage({ tag, page, userInfoPromise });
+                return { mediaIds, lastPage: Math.ceil(total / worksPerPage) };
+            }
+
+            let mediaIds = allPages[page-1] ?? [];
+            await ppixiv.mediaCache.batchGetMediaInfoPartial(mediaIds, { userId: this.viewingUserId });
+            return { mediaIds, lastPage: allPages.length };
+        };
+
+        return new PopularityPages({
+            dataSource: this,
+            mode: "hybrid",
+            useTiers: pagesForTier.size > 0,
+            loadWholeSearch: true,
+            fetchPage,
+            config: {
+                tiers: [...pagesForTier.keys()].sort((lhs, rhs) => rhs - lhs),
+                exactMaxPages,
+
+                // Artists don't have many tiers, and they usually all have something in them.
+                probeTiers: 2,
+            },
+        });
+    }
+
+    // Return all tags that this artist uses for the type of works we're viewing, as { tag, cnt }.
+    async _getTagCounts()
+    {
+        let { body } = await helpers.pixivRequest.getOrThrow(`/ajax/user/${this.viewingUserId}/${this._typeForTagUrls}/tags`, { all: "1" });
+        return body;
+    }
+
     async _loadUserInfo()
     {
         this.userInfo = await ppixiv.userCache.getUserInfo(this.viewingUserId, { full: true });
@@ -154,7 +270,7 @@ export default class DataSources_Artist extends DataSource
     {
         let type = this.viewingType;
 
-        let result = await helpers.pixivRequest.get(`/ajax/user/${this.viewingUserId}/profile/all`);
+        let result = await helpers.pixivRequest.getOrThrow(`/ajax/user/${this.viewingUserId}/profile/all`);
 
         let illustIds = [];
         if(type == "artworks" || type == "illustrations")
@@ -307,6 +423,7 @@ class UI extends Widget
                 <div class="box-button-row" style="align-items: flex-start">
                     ${ helpers.createBoxLink({label: "Search mode",    classes: ["search-type-button"] }) }
                     ${ helpers.createBoxLink({label: "Newest",         classes: ["sort-button"] }) }
+                    ${ helpers.createBoxLink({label: "Rank by",        classes: ["rank-button"] }) }
                     ${ helpers.createBoxLink({label: "Tags",     popup: "Tags", icon: "bookmark", classes: ["member-tags-button"] }) }
                 </div>
             </div>
@@ -331,18 +448,27 @@ class UI extends Widget
             setupOptions:  { urlFormat, fields: {"/type": "manga"} },
         }]);
 
-        // Sorts are currently only supported when viewing all bookmarks, not when searching
-        // by tag.
-        let sortButton = this.querySelector(".sort-button");
-        let tag = dataSource.currentTag;
-        sortButton.hidden = tag != null;
-        dataSource.setupDropdown(sortButton, [{
+        let sortOptions = [{
             createOptions: { label: "Newest",              dataset: { default: true } },
-            setupOptions: { fields: {"#order": null}, defaults: {"#order": "newest"} }
+            setupOptions: { fields: {"#order": null, "#rank": null}, defaults: {"#order": "newest"} }
         }, {
             createOptions: { label: "Oldest" },
-            setupOptions: { fields: {"#order": "oldest"} }
-        }]);
+            setupOptions: { fields: {"#order": "oldest", "#rank": null} }
+        }, {
+            // This is our own sort.  See popularity-sort.js.
+            createOptions: { label: "Popular", popup: "Sort by bookmarks" },
+            setupOptions: { fields: {"#order": "popular"} }
+        }];
+
+        // Sorting by oldest isn't supported when searching by tag.
+        if(dataSource.currentTag != null)
+            sortOptions.splice(1, 1);
+        dataSource.setupDropdown(this.querySelector(".sort-button"), sortOptions);
+
+        // Choose how works are ordered by our popularity sort.
+        let rankButton = this.querySelector(".rank-button");
+        rankButton.hidden = !dataSource._sortByPopularity;
+        setupRankDropdown(dataSource, rankButton);
 
         class TagDropdown extends TagDropdownWidget
         {
@@ -416,7 +542,7 @@ class UI extends Widget
             createDropdown: ({...options}) => new TagDropdown({dataSource, ...options}),
             onvisibilitychanged: (opener) => {
                 // Populate the tags dropdown if it's opened, so we don't load user tags for every user page.
-                if(opener.visible);
+                if(opener.visible)
                     dataSource.tagListOpened();
             }
         });

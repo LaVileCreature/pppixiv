@@ -108,6 +108,12 @@ async function Bootstrap({bundle}={})
                 onerror: (e) => {
                     responsePort.xhrServerPostMessage({ success: false, error: "Request error" });
                 },
+                ontimeout: (e) => {
+                    responsePort.xhrServerPostMessage({ success: false, error: "Request timed out" });
+                },
+                onabort: (e) => {
+                    responsePort.xhrServerPostMessage({ success: false, error: "Request cancelled" });
+                },
             });
         };
     }

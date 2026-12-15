@@ -28,7 +28,7 @@ export default class DataSource_RelatedFavorites extends DataSourceFromPage
     {
         // Get info for the illustration we're displaying bookmarks for.
         let queryArgs = this.url.searchParams;
-        let illustId = queryArgs.get("illustId");
+        let illustId = queryArgs.get("illust_id");
         let mediaId = helpers.mediaId.fromIllustId(illustId)
         this.illustInfo = await ppixiv.mediaCache.getMediaInfo(mediaId);
         this.callUpdateListeners();
@@ -67,7 +67,7 @@ export default class DataSource_RelatedFavorites extends DataSourceFromPage
         let imageLinkUrl = null;
         if(this.illustInfo)
         {
-            imageLinkUrl = `/artworks/${this.illustInfo.id}#ppixiv`;
+            imageLinkUrl = `/artworks/${this.illustInfo.illustId}#ppixiv`;
             imageUrl = this.illustInfo.previewUrls[0];
         }
 

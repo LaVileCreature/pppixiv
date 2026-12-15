@@ -11,15 +11,27 @@ It's based on ppixiv r258.
 
 - **Popular:** sorts a search by bookmark count without Pixiv Premium.
 - **Popular recent:** does the same, but only looks at recent works.
-- **# Bookmarks** and **Hide bookmarked:** filters that work without Premium in these two sorts.
+- **# Bookmarks**, **Hide bookmarked** and **Hide seen:** filters that work without Premium in these
+  two sorts.
+- **Rank by:** orders them by bookmarks per day or per view instead, to find works that are getting
+  popular.
+- **Popular** on artist pages sorts an artist's works by bookmark count.
+- Works you've viewed are dimmed. This can be turned off or cleared in the settings.
+- Works posted since your last visit are marked in searches sorted by date and in Following. **Check** in
+  the search box looks for new works in a group of saved searches.
+- **+** and **−** on tags add them to the current search or exclude them.
+- AI-generated and muted works can be hidden completely.
+- Searches, works and artists that fail to load show the error and can be retried.
+- Saving shows its progress, retries failed pages and reports errors.
+- Many fixes to bookmark tags, following, slideshows, shortcuts and saved searches.
 - Expanding manga posts no longer reloads the search results.
 - Leaving a search that's still loading stops its requests.
 - Faster on slow connections: artist avatars no longer delay thumbnails, and images show Pixiv's 1200px
   version while the original loads. Only nearby manga pages are preloaded by default, which can be
   changed in the settings.
 
-The sorts are in the search page's Sort menu. See [docs/popsort.md](docs/popsort.md) for how they work
-and what they can miss.
+The sorts are in the Sort menu of searches and artist pages. See [docs/popsort.md](docs/popsort.md) for
+how they work and what they can miss.
 
 ## Building
 

@@ -232,7 +232,7 @@ export class BookmarkButtonWidget extends IllustWidget
         e.stopPropagation();
 
         // If the tag list dropdown is open, make a list of tags selected in the tag list dropdown.
-        // If it's closed, leave tagList null so we don't modify the tag list.
+        // If it's closed or the tags haven't loaded yet, leave tagList null so we don't modify the tag list.
         let tagList = null;
         if(this._bookmarkTagListWidget && this._bookmarkTagListWidget.visibleRecursively)
             tagList = this._bookmarkTagListWidget.selectedTags;

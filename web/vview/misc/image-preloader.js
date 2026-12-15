@@ -139,8 +139,7 @@ export default class ImagePreloader
     // won't use one.
     _getRegularImageUrl(mediaId)
     {
-        let slideshow = helpers.args.location.hash.get("slideshow") != null;
-        if(mediaId == null || ppixiv.mobile || slideshow)
+        if(mediaId == null || ppixiv.mobile)
             return null;
 
         let mediaInfo = ppixiv.mediaCache.getMediaInfoSync(mediaId, { full: false });
@@ -183,7 +182,8 @@ export default class ImagePreloader
         return this.recentlyPreloadedUrls.includes(url) || this._isPreloading(url);
     }
 
-    // Wait until small images for the current and next image are loaded.
+    // Wait until small images for the current image are loaded, and for the next image if we expect the
+    // user to keep going.  See _getWantedPreloads.
     async waitForSmallImages({ signal })
     {
         while(this._loadingImportantImages && !signal.aborted)
@@ -222,10 +222,12 @@ export default class ImagePreloader
             return true;
         });
 
-        let importantImages = filter([...current.small, ...next.small]);
+        // If we're only preloading part of the next image, the user just opened an image and may not be
+        // going any further, so don't make the current image wait for it.
+        let importantImages = filter(this._speculativeFull? [...current.small, ...next.small]:current.small);
         return {
             loadingImportantImages: importantImages.length > 0,
-            small: [...importantImages, ...filter(current.nearbySmall)],
+            small: [...importantImages, ...filter([...next.small, ...current.nearbySmall])],
             large: filter([...current.large, ...next.large, ...current.other, ...next.other]),
         };
     }

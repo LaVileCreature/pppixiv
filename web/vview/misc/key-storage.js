@@ -101,7 +101,7 @@ export default class KeyStorage
 
             request.addEventListener("error", (e) => {
                 abort.abort();
-                reject(request.result);
+                reject(request.error);
             }, { signal: abort.signal });
         });        
     }
@@ -161,7 +161,7 @@ export default class KeyStorage
             {
                 if(!overwrite)
                 {
-                    let existingKey = await store.getKey(key);
+                    let existingKey = await KeyStorage.awaitRequest(store.getKey(key));
                     if(existingKey !== undefined)
                     {
                         // Key already exists, skip to the next iteration
@@ -218,12 +218,46 @@ export default class KeyStorage
         });
     }
 
+    // Return a Map with everything that's stored.
+    async getAll()
+    {
+        return await this.dbOp(async (db) => {
+            let store = this.getStore(db, "readonly");
+            let [keys, values] = await Promise.all([
+                KeyStorage.awaitRequest(store.getAllKeys()),
+                KeyStorage.awaitRequest(store.getAll()),
+            ]);
+            return new Map(keys.map((key, idx) => [key, values[idx]]));
+        }) ?? new Map();
+    }
+
+    // Delete everything that matches(value) returns true for.
+    async deleteMatching(matches)
+    {
+        return await this.dbOp((db) => new Promise((resolve, reject) => {
+            let request = this.getStore(db).openCursor();
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+                let cursor = request.result;
+                if(cursor == null)
+                {
+                    resolve();
+                    return;
+                }
+
+                if(matches(cursor.value))
+                    cursor.delete();
+                cursor.continue();
+            };
+        }));
+    }
+
     // Delete all keys.
     async clear()
     {
         return await this.dbOp(async (db) => {
             let store = this.getStore(db);
-            await store.clear();
+            await KeyStorage.awaitRequest(store.clear());
         });
     }
 }

@@ -16,6 +16,9 @@ import UserCache from '/vview/misc/user-cache.js';
 import ExtraCache from '/vview/misc/extra-cache.js';
 import { helpers, addWheelEventTimeDeltas, PointerEventMovement } from '/vview/misc/helpers.js';
 import * as Recaptcha from '/vview/util/recaptcha.js';
+import SeenWorks from '/vview/misc/seen-works.js';
+import NewWorks from '/vview/misc/new-works.js';
+import KeyStorage from '/vview/misc/key-storage.js';
 import * as Hooks from '/vview/util/hooks.js';
 import ExtraImageData from '/vview/misc/extra-image-data.js';
 import GuessImageURL from '/vview/misc/guess-image-url.js';
@@ -67,6 +70,12 @@ export default class App
         ppixiv.tagTranslations = new TagTranslations();
         ppixiv.guessImageUrl = new GuessImageURL();
         ppixiv.muting = new Muting();
+        ppixiv.seenWorks = new SeenWorks({
+            storage: new KeyStorage("ppixiv-seen-works"),
+            channel: new BroadcastChannel("ppixiv:seen-works"),
+            isEnabled: () => ppixiv.settings.get("remember_seen_works"),
+        });
+        ppixiv.newWorks = new NewWorks({ storage: new KeyStorage("ppixiv-new-works") });
         ppixiv.imageTranslations = new ImageTranslations();
 
         // Set up the PointerListener singleton.
@@ -631,6 +640,12 @@ export default class App
         helpers.navigate(args, { addToHistory });
     }
 
+    // If we're viewing an image, return its viewer.  Otherwise, return null.
+    getDisplayedViewer()
+    {
+        return this.getDisplayedScreen() == "illust"? this._screenIllust.viewer:null;
+    }
+
     // Return the displayed screen instance or name.
     getDisplayedScreen()
     {
@@ -945,7 +960,7 @@ export default class App
         // Load the initial page so we can look for an ID.
         await dataSource.loadPage(dataSource.initialPage);
 
-        let mediaId = dataSource.idList.getFirstId();
+        let mediaId = dataSource.idList.getFirstMediaIdToView();
         if(mediaId == null)
             return null;
 

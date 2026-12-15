@@ -101,13 +101,13 @@ export default class SavedSearchTags
     // If tag is null, just create group if it doesn't exist.
     static add(tag, { group=null, addToEnd=true }={})
     {
-        if(tag == null)
-            throw new Error("tag must not be null");
+        if(tag == null && group == null)
+            throw new Error("tag and group can't both be null");
 
         if(this._disableAddingSearchTags || tag == "")
             return;
 
-        let recentTags = ppixiv.settings.get("recent-tag-searches") || [];
+        let recentTags = this.data();
 
         // If tag is already in the list as a recent tag, remove it.
         if(tag != null)
@@ -210,8 +210,9 @@ export default class SavedSearchTags
         if(startIdx == -1)
             return [-1, -1];
 
-        // Find the end of the group.
-        for(let idx = startIdx+1; idx < recentTags.length; ++idx)
+        // Find the end of the group.  Recent searches don't have a header, so they end at the first group, even
+        // if that's the first thing in the list.
+        for(let idx = sectionName == null? 0:startIdx+1; idx < recentTags.length; ++idx)
         {
             let group = recentTags[idx];
             if(!(group instanceof Object) || group.type != "section")
@@ -232,12 +233,12 @@ export default class SavedSearchTags
 
         let count = endIdx - startIdx;
 
-        let recentTags = ppixiv.settings.get("recent-tag-searches") || [];
+        let recentTags = this.data();
         recentTags.splice(startIdx, count);
         ppixiv.settings.set("recent-tag-searches", recentTags);
 
         window.dispatchEvent(new Event("recent-tag-searches-changed"));
-        ppixiv.message.show(`Group "${group}" deleted`);
+        ppixiv.message.show(group == null? "Recent searches cleared":`Group "${group}" deleted`);
     }
     
     // Rename a group.  The new name must not already exist.
@@ -253,7 +254,7 @@ export default class SavedSearchTags
             return;
         }
 
-        let recentTags = ppixiv.settings.get("recent-tag-searches") || [];
+        let recentTags = this.data();
         recentTags[fromIdx].name = to;
         ppixiv.settings.set("recent-tag-searches", recentTags);
 
@@ -271,7 +272,7 @@ export default class SavedSearchTags
 
     static moveGroup(group, { down })
     {
-        let data = ppixiv.settings.get("recent-tag-searches") || [];
+        let data = this.data();
 
         let groups = this.getAllGroups(data);
         let tagGroups = Array.from(groups.keys());
@@ -336,7 +337,7 @@ export default class SavedSearchTags
     // Return the group name if tag is a saved tag, otherwise null.
     static groupNameForTag(tag)
     {
-        let recentTags = ppixiv.settings.get("recent-tag-searches") || [];
+        let recentTags = this.data();
 
         let inGroup = null;
         for(let recentTag of recentTags)
@@ -357,7 +358,7 @@ export default class SavedSearchTags
     static remove(tag)
     {
         // Remove tag from the list.  There should normally only be one.
-        let recentTags = ppixiv.settings.get("recent-tag-searches") || [];
+        let recentTags = this.data();
         let idx = recentTags.indexOf(tag);
         if(idx == -1)
             return;
@@ -372,7 +373,7 @@ export default class SavedSearchTags
     static move(tag, to_idx)
     {
         // Remove tag from the list.  There should normally only be one.
-        let recentTags = ppixiv.settings.get("recent-tag-searches") || [];
+        let recentTags = this.data();
         let idx = recentTags.indexOf(tag);
         if(idx == -1)
             return;
@@ -396,7 +397,7 @@ export default class SavedSearchTags
     // doesn't exist.
     static findIndex({tag, group, data=null})
     {
-        data ??= ppixiv.settings.get("recent-tag-searches") || [];
+        data ??= this.data();
 
         for(let idx = 0; idx < data.length; ++idx)
         {

@@ -34,10 +34,32 @@ export async function get(url, data, options)
         },
     });
 
-    // If the result isn't valid JSON, we'll get a null result.
-    if(result == null)
-        result = { error: true, message: "Invalid response" };
+    return result ?? noResponse();
+}
 
+// Return the result to use if a request failed without a response.
+function noResponse()
+{
+    return { error: true, status: 0, message: "Couldn't connect to Pixiv" };
+}
+
+// This is thrown by getOrThrow.  status is the HTTP status, or 0 if we didn't get a response.
+export class RequestError extends Error
+{
+    constructor({ message, status=0 })
+    {
+        super(message || "Unknown error");
+        this.name = "RequestError";
+        this.status = status;
+    }
+}
+
+// Like get(), but throw RequestError if the request fails or the API returns an error.
+export async function getOrThrow(url, data, options)
+{
+    let result = await get(url, data, options);
+    if(result.error)
+        throw new RequestError({ message: typeof(result.error) == "string"? result.error:result.message, status: result.status });
     return result;
 }
 
@@ -75,7 +97,7 @@ export async function post(url, data)
         },
     });        
 
-    return result;
+    return result ?? noResponse();
 }
 
 // Some API calls are form-encoded:
@@ -94,7 +116,7 @@ export async function rpcPost(url, data)
         },
     });
 
-    return result;
+    return result ?? noResponse();
 }
 
 function encodeQuery(data)
@@ -136,11 +158,16 @@ export async function sendPixivRequest({...options})
         // Pixiv sometimes returns HTML responses to API calls on error, for example if
         // bookmark_add.php is called to follow a user without specifying recaptcha_enterprise_score_token.
         try {
-            return await result.json();
+            let data = await result.json();
+
+            // If this is an error, include the HTTP status, so we can tell what kind of error it is.
+            if(data?.error)
+                data.status = result.status;
+            return data;
         } catch(e) {
             let message = `${result.status} ${result.statusText}`;
             console.log(`Couldn't parse API result for ${options.url}: ${message}`);
-            return { error: true, message };
+            return { error: true, status: result.status, ok: result.ok, message };
         }
     }
 

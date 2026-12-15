@@ -302,7 +302,7 @@ export default class ZipImagePlayer
         this.timer = null;
 
         if(this.frame >= (this.frameCount - 1)) {
-            if(!this.op.loop) {
+            if(!this.op.shouldLoop()) {
                 this.pause();
                 if(this.op.onfinished)
                     this.op.onfinished();

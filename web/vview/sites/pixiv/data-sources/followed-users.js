@@ -39,7 +39,7 @@ export default class DataSource_Follows extends DataSource
             // Update to refresh our page title, which uses userInfo.
             this.userInfo = userInfo;
             this.callUpdateListeners();
-        });
+        }).catch((e) => console.error("Couldn't load user info:", e));
 
         let queryArgs = this.url.searchParams;
         let rest = queryArgs.get("rest") || "show";
@@ -54,7 +54,7 @@ export default class DataSource_Follows extends DataSource
         };
         if(queryArgs.get("tag"))
             args.tag = queryArgs.get("tag");
-        let result = await helpers.pixivRequest.get(url, args);
+        let result = await helpers.pixivRequest.getOrThrow(url, args);
 
         // Store following tags.
         this.followTags = result.body.followUserTags;

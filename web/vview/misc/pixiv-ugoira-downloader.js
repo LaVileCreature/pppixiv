@@ -8,38 +8,41 @@
 
 import EncodeMKV from '/vview/misc/encode-mkv.js';
 import ZipImageDownloader from '/vview/misc/zip-image-downloader.js';
+import { ProgressMessage } from '/vview/widgets/message-widget.js';
 import { helpers } from '/vview/misc/helpers.js';
 
 export default class PixivUgoiraDownloader
 {
-    constructor(illustData, progress)
+    constructor(illustData)
     {
         this.illustData = illustData;
-        this.onprogress = progress;
         this.metadata = illustData.ugoiraMetadata;
         this.mimeType = illustData.ugoiraMetadata.mimeType;
         this.frames = [];
 
-        this.loadAllFrames();
+        this.save();
     }
 
-    async loadAllFrames()
+    async save()
     {
-        ppixiv.message.show(`Downloading video...`);
+        let progress = new ProgressMessage();
+        try {
+            await this._saveMKV({
+                onprogress: (value) => progress.show(`Downloading animation: ${Math.floor(value*100)}%`),
+            });
+            progress.hide();
+        } catch(e) {
+            console.error("Couldn't save animation:", e);
+            ppixiv.message.show(`Couldn't save animation: ${e.message ?? e}`, { timeout: 10000 });
+        }
+    }
 
-        let downloader = new ZipImageDownloader(this.metadata.originalSrc, {
-            onprogress: (progress) => {
-                if(!this.onprogress)
-                    return;
+    async _saveMKV({ onprogress })
+    {
+        onprogress(0);
 
-                try {
-                    this.onprogress.set(progress);
-                } catch(e) {
-                    console.error(e);
-                }
-            },
-        });
-        
+        let downloader = new ZipImageDownloader(this.metadata.originalSrc, { onprogress });
+        let frameCount = this.metadata.frames.length;
         while(1)
         {
             let file = await downloader.getNextFrame();
@@ -48,7 +51,8 @@ export default class PixivUgoiraDownloader
             this.frames.push(file);
         }
 
-        ppixiv.message.hide();
+        if(this.frames.length < frameCount)
+            throw new Error("The file is incomplete");
 
         // Some posts have the wrong dimensions in illustData (63162632).  If we use it, the resulting
         // file won't play.  Decode the first image to find the real resolution.
@@ -63,40 +67,31 @@ export default class PixivUgoiraDownloader
         let width = img.naturalWidth;
         let height = img.naturalHeight;
 
-        try {
-            let encoder = new EncodeMKV(width, height);
-            
-            // Add each frame to the encoder.
-            let frameCount = this.illustData.ugoiraMetadata.frames.length;
-            for(let frame = 0; frame < frameCount; ++frame)
-            {
-                let frameData = this.frames[frame];
-                let duration = this.metadata.frames[frame].delay;
-                encoder.add(frameData, duration);
-            };
+        let encoder = new EncodeMKV(width, height);
 
-            // There's no way to encode the duration of the final frame of an MKV, which means the last frame
-            // will be effectively lost when looping.  In theory the duration field on the file should tell the
-            // player this, but at least VLC doesn't do that.
-            //
-            // Work around this by repeating the last frame with a zero duration.
-            //
-            // In theory we could set the "invisible" bit on this frame ("decoded but not displayed"), but that
-            // doesn't seem to be used, at least not by VLC.
-            let frameData = this.frames[frameCount-1];
-            encoder.add(frameData, 0);
-            
-            // Build the file.
-            let mkv = encoder.build();
-            let filename = this.illustData.userName + " - " + this.illustData.illustId + " - " + this.illustData.illustTitle + ".mkv";
-            helpers.saveBlob(mkv, filename);
-        } catch(e) {
-            console.error(e);
+        // Add each frame to the encoder.
+        for(let frame = 0; frame < frameCount; ++frame)
+        {
+            let frameData = this.frames[frame];
+            let duration = this.metadata.frames[frame].delay;
+            encoder.add(frameData, duration);
         };
 
-        // Completed:
-        if(this.onprogress)
-            this.onprogress.set(null);
+        // There's no way to encode the duration of the final frame of an MKV, which means the last frame
+        // will be effectively lost when looping.  In theory the duration field on the file should tell the
+        // player this, but at least VLC doesn't do that.
+        //
+        // Work around this by repeating the last frame with a zero duration.
+        //
+        // In theory we could set the "invisible" bit on this frame ("decoded but not displayed"), but that
+        // doesn't seem to be used, at least not by VLC.
+        let frameData = this.frames[frameCount-1];
+        encoder.add(frameData, 0);
+
+        // Build the file.
+        let mkv = encoder.build();
+        let filename = this.illustData.userName + " - " + this.illustData.illustId + " - " + this.illustData.illustTitle + ".mkv";
+        helpers.saveBlob(mkv, filename);
     }
 }
 

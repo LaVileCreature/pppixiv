@@ -26,11 +26,6 @@ export default class DataSource_DiscoverUsers extends DataSource
     }
 
     get usersPerPage() { return 20; }
-    get estimatedItemsPerPage()
-    {
-        let illustsPerUser = this.showingUserId != null? 3:5;
-        return this.usersPerPage + (usersPerPage * illustsPerUser);
-    }
     
     async loadPageInternal(page)
     {
@@ -46,7 +41,7 @@ export default class DataSource_DiscoverUsers extends DataSource
                 // Update to refresh our page title, which uses user_info.
                 this.userInfo = userInfo;
                 this.callUpdateListeners();
-            });
+            }).catch((e) => console.error("Couldn't load user info:", e));
         }
  
         // Get suggestions.  Each entry is a user, and contains info about a small selection of
@@ -54,14 +49,14 @@ export default class DataSource_DiscoverUsers extends DataSource
         let result;
         if(this.showingUserId != null)
         {
-            result = await helpers.pixivRequest.get(`/ajax/user/${this.showingUserId}/recommends`, {
+            result = await helpers.pixivRequest.getOrThrow(`/ajax/user/${this.showingUserId}/recommends`, {
                 userNum: this.usersPerPage,
                 workNum: 8,
                 isR18: true,
                 lang: "en"
             });
         } else {
-            result = await helpers.pixivRequest.get("/ajax/discovery/users", {
+            result = await helpers.pixivRequest.getOrThrow("/ajax/discovery/users", {
                 limit: this.usersPerPage,
                 lang: "en",
             });
@@ -69,9 +64,6 @@ export default class DataSource_DiscoverUsers extends DataSource
             // This one includes tag translations.
             ppixiv.tagTranslations.addTranslationsDict(result.body.tagTranslation);
         }
-
-        if(result.error)
-            throw "Error reading suggestions: " + result.message;
 
         await ppixiv.mediaCache.addMediaInfosPartial(result.body.thumbnails.illust, "normal");
 

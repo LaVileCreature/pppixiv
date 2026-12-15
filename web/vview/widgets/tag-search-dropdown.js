@@ -3,6 +3,9 @@ import SavedSearchTags from '/vview/misc/saved-search-tags.js';
 import DragHandler from '/vview/misc/drag-handler.js';
 import { DropdownBoxOpener, DropdownMenuOpener } from '/vview/widgets/dropdown.js';
 import { ConfirmPrompt, TextPrompt } from '/vview/widgets/prompts.js';
+import { createTagLink } from '/vview/widgets/tag-list-widget.js';
+import { getSearchRequest, getSearchResults } from '/vview/sites/pixiv/search-request.js';
+import { getSearchKey } from '/vview/misc/new-works.js';
 import { TagDropdownWidget } from '/vview/sites/data-source.js';
 import { helpers } from '/vview/misc/helpers.js';
 
@@ -50,6 +53,7 @@ export class TagSearchBoxWidget extends widget
                     parent: this,
                     savedPosition: this._savedDropdownPosition,
                     textPrompt: (args) => this.textPrompt(args),
+                    confirmPrompt: (args) => this.confirmPrompt(args),
                     ...options,
                 });
 
@@ -155,7 +159,7 @@ export class TagSearchBoxWidget extends widget
 
 class TagSearchDropdownWidget extends widget
 {
-    constructor({inputElement, savedPosition, textPrompt, ...options})
+    constructor({inputElement, savedPosition, textPrompt, confirmPrompt, ...options})
     {
         super({...options, template: `
             <div class="search-history input-dropdown" tabindex=1>
@@ -173,16 +177,21 @@ class TagSearchDropdownWidget extends widget
             </div>
         `});
 
+        // The results of checking saved searches for new works.
+        this._newCounts = new Map();
+        this._checkingGroup = false;
+
         this._autocompleteCache = new Map();
         this._disableAutocompleteUntil = 0;
         this.savedPosition = savedPosition;
         this.textPrompt = textPrompt;
+        this.confirmPrompt = confirmPrompt;
 
         // Find the <input>.
         this._inputElement = inputElement.querySelector("input");
 
-        this._inputElement.addEventListener("keydown", this._inputKeydown);
-        this._inputElement.addEventListener("input", this.inputOnInput);
+        this._inputElement.addEventListener("keydown", this._inputKeydown, this._signal);
+        this._inputElement.addEventListener("input", this.inputOnInput, this._signal);
         document.addEventListener("selectionchange", this._inputSelectionChange, { signal: this.shutdownSignal });
 
         // Refresh the dropdown when the tag search history changes.
@@ -394,7 +403,8 @@ class TagSearchDropdownWidget extends widget
             e.preventDefault();
 
             let label = await this.textPrompt({ title: "Group name:" });
-            if(label == null)
+            label = label?.trim();
+            if(!label)
                 return; // cancelled
             
             // Group names identify the group, so don't allow adding a group that already exists.
@@ -563,7 +573,7 @@ class TagSearchDropdownWidget extends widget
                         Delete this group and all tags inside it?  This can't be undone.`;
                     }
 
-                    let result = await this.parent.confirmPrompt({ header, text });
+                    let result = await this.confirmPrompt({ header, text });
                     if(!result)
                         return;
                 }
@@ -594,6 +604,15 @@ class TagSearchDropdownWidget extends widget
             }
         }
 
+        if(e.target.closest(".check-group-button"))
+        {
+            e.stopPropagation();
+            e.preventDefault();
+            SavedSearchTags.setTagGroupCollapsed(tagSection.groupName, false);
+            this._checkGroup(tagSection.groupName);
+            return;
+        }
+
         // Toggling tag sections:
         if(tagSection != null && !tagSection.classList.contains("autocomplete"))
         {
@@ -606,8 +625,8 @@ class TagSearchDropdownWidget extends widget
 
     _inputKeydown = (e) =>
     {
-        // Only handle inputs when we're open.
-        if(this.root.hidden)
+        // Only handle inputs when we're open, and leave keys alone while an input method is using them.
+        if(this.root.hidden || helpers.isComposing(e))
             return;
 
         switch(e.code)
@@ -617,7 +636,6 @@ class TagSearchDropdownWidget extends widget
             e.preventDefault();
             e.stopImmediatePropagation();
 
-            // Disabled for now since keyboard navigation is currently broken.
             this.move(e.code == "ArrowDown");
             break;
         }
@@ -869,6 +887,7 @@ class TagSearchDropdownWidget extends widget
                 </div>
 
                 <span class=search></span>
+                <span class=new-count></span>
 
                 <span class="edit-button edit-tags-button" data-shown-in="saved">${ helpers.createIcon("mat:edit") }</span>
                 <span class="edit-button delete-entry" data-shown-in="recent saved">X</span>
@@ -918,7 +937,85 @@ class TagSearchDropdownWidget extends widget
 
         let url = helpers.getArgsForTagSearch(targetTags, ppixiv.plocation);
         entry.href = url;
+        if(entry.classList.contains("saved"))
+            this._refreshNewCount(entry);
         return entry;
+    }
+
+    // Show the result of checking a saved search for new works, if any.
+    _refreshNewCount(entry)
+    {
+        let text = this._newCounts.get(entry.dataset.tag) ?? "";
+        let node = entry.querySelector(".new-count");
+        node.textContent = text;
+        helpers.html.setClass(node, "message", !/new$/.test(text));
+    }
+
+    // See if there are new works in each search in a group.  This only happens when the user asks for it, and
+    // loads one page per search.
+    async _checkGroup(groupName)
+    {
+        // Only run one check at a time, so we don't send requests too quickly.
+        if(this._checkingGroup)
+            return;
+
+        this._checkingGroup = true;
+        try {
+            let searches = SavedSearchTags.getAllGroups().get(groupName) ?? [];
+            for(let [idx, tags] of searches.entries())
+            {
+                if(idx > 0)
+                    await helpers.other.sleep(1000, { signal: this.shutdownSignal });
+
+                this._setNewCount(tags, "Checking...");
+                let text;
+                try {
+                    text = await this._getNewCount(tags);
+                } catch(e) {
+                    if(this.hasShutdown)
+                        return;
+
+                    // Stop if something goes wrong, since the rest probably won't work either.
+                    console.log(`Couldn't check ${tags}:`, e);
+                    this._setNewCount(tags, "");
+                    ppixiv.message.show(`Couldn't check for new works: ${e.message}`);
+                    return;
+                }
+                this._setNewCount(tags, text);
+            }
+        } catch(e) {
+            // We were closed while waiting.
+            if(!this.hasShutdown)
+                throw e;
+        } finally {
+            this._checkingGroup = false;
+        }
+    }
+
+    _setNewCount(tags, text)
+    {
+        this._newCounts.set(tags, text);
+        for(let entry of this._inputDropdownContents.querySelectorAll(".entry.saved"))
+        {
+            if(entry.dataset.tag == tags)
+                this._refreshNewCount(entry);
+        }
+    }
+
+    async _getNewCount(tags)
+    {
+        // Use the same filters that clicking the search will use.
+        let searchUrl = helpers.getArgsForTagSearch(tags, ppixiv.plocation).url;
+        let { url, args, excludedTags } = getSearchRequest(searchUrl, { tags, page: 1, apiArgs: { q: tags, order: "date_d", blt: null, bgt: null } });
+        let result = await helpers.pixivRequest.getOrThrow(url, args, { signal: this.shutdownSignal });
+        let illustIds = getSearchResults(result, { excludedTags }).data.map(({ id }) => id).filter((id) => id != null);
+
+        let count = await ppixiv.newWorks.countNew(getSearchKey(tags), illustIds);
+        if(count == null)
+            return "Not visited yet";
+        if(count == 0)
+            return "Nothing new";
+        return `${count}${count == illustIds.length? "+":""} new`;
     }
 
     createSeparator(label, {
@@ -942,6 +1039,7 @@ class TagSearchDropdownWidget extends widget
                 ${ helpers.createIcon(icon, { classes: ['section-icon']}) }
                 <span class=label></span>
 
+                <span class="check-group-button popup" data-popup="Count new works since your last visit" hidden>Check</span>
                 <span class="edit-button rename-group-button">${ helpers.createIcon("mat:edit") }</span>
                 <span class="edit-button delete-entry">X</span>
                 <span class="group-suggestions-button" hidden>${ helpers.createIcon("mat:unfold_less") }</span>
@@ -963,6 +1061,8 @@ class TagSearchDropdownWidget extends widget
 
         for(let name of classes)
             section.classList.add(name);
+
+        section.querySelector(".check-group-button").hidden = !isUserSection || ppixiv.native;
 
         let groupSuggestionsButton = section.querySelector(".group-suggestions-button");
         groupSuggestionsButton.hidden = !isAutocompleteHeader;
@@ -1368,16 +1468,7 @@ class RelatedTagDropdown extends TagDropdownWidget
             if(translatedTags[tag])
                 translatedTag = translatedTags[tag];
 
-            let a = helpers.createBoxLink({
-                label: translatedTag,
-                classes: ["tag-entry"],
-                link: this.formatTagLink(tag),
-                asElement: true,
-            });
-
-            this.root.appendChild(a);
-
-            a.dataset.tag = tag;
+            this.root.appendChild(createTagLink({ tag, label: translatedTag, link: this.formatTagLink(tag) }));
         }
     }
 

@@ -20,18 +20,12 @@ export default class DataSource_SearchUsers extends DataSource
         // Use the mobile API for this.  THe desktop site has no API and has to be scraped, and if
         // we're on mobile we can't access the desktop page, but the mobile site's API works either
         // way.
-        let result = await helpers.pixivRequest.get("/touch/ajax/search/users", {
+        let result = await helpers.pixivRequest.getOrThrow("/touch/ajax/search/users", {
             nick: this.username,
             s_mode: "s_usr",
             p: page,
             lang: "en",
         });
-
-        if(result.error)
-        {
-            ppixiv.message.show("Error reading search: " + result.message);
-            return;
-        }
 
         // This returns images for each user, but that doesn't seem useful (this is a user search,
         // not discovery), and the format is different from everything else, so it's a bit of a pain

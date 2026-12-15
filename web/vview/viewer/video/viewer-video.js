@@ -176,6 +176,10 @@ export default class ViewerVideo extends ViewerVideoBase
         if(this.video == null)
             return;
 
+        // These are used by other hotkeys.
+        if(e.ctrlKey || e.altKey || e.metaKey)
+            return;
+
         if(e.code >= "Digit1" && e.code <= "Digit9")
         {
             // 5 sets the speed to default, 1234 slow the video down, and 6789 speed it up.

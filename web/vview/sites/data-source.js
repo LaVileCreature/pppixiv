@@ -17,10 +17,13 @@ export default class DataSource extends EventTarget
 
     _resetLoadedPages()
     {
-        this.idList = new IllustIdList();
+        this.idList = new IllustIdList({ getHiddenFilter: () => this.getHiddenFilter() });
         this.loadingPages = {};
         this.loadedPages = {};
         this.firstEmptyPage = -1;
+
+        // A map from pages that failed to load to their Error.  These aren't loaded again automatically.
+        this.failedPages = new Map();
     }
 
     async init()
@@ -103,7 +106,8 @@ export default class DataSource extends EventTarget
         }
 
         let nextPage = this.idList.getHighestLoadedPage() + 1;
-        if(remaining < this.preloadDistance && this.canLoadPage(nextPage) && !this.isPageLoadedOrLoading(nextPage))
+        if(remaining < this.preloadDistance && this.canLoadPage(nextPage) && !this.isPageLoadedOrLoading(nextPage) &&
+            !this.failedPages.has(nextPage))
             this.loadPage(nextPage, { cause: "nearing the end" });
     }
 
@@ -115,21 +119,34 @@ export default class DataSource extends EventTarget
     get ui() { return null; }
 
     // Load the given page.  Return true if the page was loaded.
+    //
+    // If this fails, the error is stored in failedPages.  Calling this again will try again.
     loadPage(page, { cause }={})
     {
-        // Note that we don't remove entries from loadingPages when they finish, so
-        // future calls to loadPage will still return a promise for that page that will
-        // resolve immediately.
+        // Note that we keep pages in loadedPages when they finish, so future calls to loadPage
+        // will still return a promise for that page that will resolve immediately.
         let result = this.loadedPages[page] || this.loadingPages[page];
         if(result == null)
         {
-            result = this._loadPageAsync(page, { cause });
-            this.loadingPages[page] = result;
-            result.finally(() => {
+            this.failedPages.delete(page);
+            result = this._loadPageAsync(page, { cause }).then((loaded) => {
                 // Move the load from loadingPages to loadedPages.
                 delete this.loadingPages[page];
                 this.loadedPages[page] = result;
+                return loaded;
+            }, (e) => {
+                delete this.loadingPages[page];
+
+                // If the data source stopped loading early, just forget about it.
+                if(e?.name != "AbortError")
+                {
+                    console.error(`Error loading page ${page}:`, e);
+                    this.failedPages.set(page, e);
+                    this.callUpdateListeners();
+                }
+                return false;
             });
+            this.loadingPages[page] = result;
         }
 
         return result;
@@ -330,7 +347,7 @@ export default class DataSource extends EventTarget
     // If true, "No Results" will be displayed.
     get hasNoResults()
     {
-        return this.idList.getFirstId() == null && !this.isAnyPageLoading;
+        return this.idList.getFirstId() == null && !this.isAnyPageLoading && this.failedPages.size == 0;
     }
 
     // This is implemented by the subclass.
@@ -409,7 +426,7 @@ export default class DataSource extends EventTarget
         }
 
         // Verify that all results have media info registered.
-        for(let mediaId of mediaIds)
+        for(let mediaId of [...mediaIds])
         {
             let { type, id } = helpers.mediaId.parse(mediaId);
             if(type == "user" || type == "bookmarks")
@@ -424,8 +441,11 @@ export default class DataSource extends EventTarget
             {
                 if(ppixiv.mediaCache.getMediaInfoSync(mediaId, { full: false }) == null)
                 {
-                    console.error(`Data source returned ${mediaId} without registering media info`, this);
-                    throw new Error(`Data source returned didn't register media info`);
+                    // Pixiv can list works that it doesn't return info for, such as deleted ones.  Leave
+                    // them out, and don't treat this as the end of the results if that's everything.
+                    console.warn(`Data source returned ${mediaId} without registering media info`);
+                    mediaIds = mediaIds.filter((otherMediaId) => otherMediaId != mediaId);
+                    options = { ...options, allowEmpty: true };
                 }
             }
         }
@@ -633,6 +653,38 @@ export default class DataSource extends EventTarget
         return { args, buttonIsSelected };
     }
 
+    // If false, always show everything, even if the user has chosen to hide it.  This is for data sources
+    // that only show a work that the user picked.
+    get allowHidingWorks() { return true; }
+
+    // Return a function that returns true if a media ID shouldn't be shown, or null if nothing is hidden.
+    // See Muting.getHiddenFilter.
+    getHiddenFilter()
+    {
+        let isHidden = this.allowHidingWorks? ppixiv.muting.getHiddenFilter({ viewingUserId: this.viewingUserId }):null;
+        return isHidden && ((mediaId) => isHidden(ppixiv.mediaCache.getMediaInfoSync(mediaId, { full: false })));
+    }
+
+    // Data sources with the newest works first call this when they load a page, before returning it.  key
+    // identifies the list.
+    async updateNewWorks(key, illustIds, { page })
+    {
+        // Only the first page has the newest works.  We need to know what's new for other pages too.
+        if(page == 1)
+        {
+            let baseline = await ppixiv.newWorks.visit(key, illustIds);
+            this._newWorksBaseline ??= baseline;
+        }
+        else
+            this._newWorksBaseline ??= await ppixiv.newWorks.getBaseline(key);
+    }
+
+    // Return true if a work was posted since the last time the user looked at this list.
+    isNewWork(illustId)
+    {
+        return this._newWorksBaseline != null && parseInt(illustId) > this._newWorksBaseline;
+    }
+
     // Return text to show on the thumbnail for mediaId, or null to not show anything.
     getThumbnailLabel(mediaId) { return null; }
 
@@ -646,56 +698,44 @@ export default class DataSource extends EventTarget
     // the loaded results, load the next or previous page.  If mediaId is null, return the first
     // image.  This only returns illusts, not users or folders.
     //
-    // This currently won't load more than one page.  If we load a page and it only has users,
-    // we won't try another page.
+    // If a page we load doesn't have anything to show, we'll try a few more.
     async getOrLoadNeighboringMediaId(mediaId, next, options={})
     {
-        // See if it's already loaded.
-        let newMediaId = this.idList.getNeighboringMediaId(mediaId, next, options);
-        if(newMediaId != null)
-            return newMediaId;
-
-        // We didn't have the new illustration, so we may need to load another page of search results.
-        // See if we know which page mediaId is on.
-        let page = mediaId != null? this.idList.getPageForMediaId(mediaId).page:null;
-
-        // Find the page this illustration is on.  If we don't know which page to start on,
-        // use the initial page.
-        if(page != null)
+        const maxPages = 3;
+        for(let pagesLoaded = 0; ; ++pagesLoaded)
         {
-            page += next? +1:-1;
-            if(page < 1)
+            // See if it's already loaded.
+            let newMediaId = this.idList.getNeighboringMediaId(mediaId, next, options);
+            if(newMediaId != null || pagesLoaded == maxPages)
+                return newMediaId;
+
+            // We didn't have the new illustration, so we may need to load another page of search results.
+            // See if we know which page mediaId is on.  If we don't, start from initialPage.
+            let page = mediaId != null? this.idList.getPageForMediaId(mediaId).page:null;
+
+            // If mediaId isn't one of our results, loading more won't help.
+            if(mediaId != null && page == null && this.idList.isPageLoaded(this.initialPage))
                 return null;
+
+            page = page != null? page + (next? +1:-1):this.initialPage;
+
+            // Skip pages that are already loaded.  This happens if everything on them is hidden.
+            while(this.idList.isPageLoaded(page))
+                page += next? +1:-1;
+
+            // Short circuit if we already know this is past the end.  This just avoids spamming
+            // logs.
+            if(page < 1 || !this.canLoadPage(page))
+                return null;
+
+            console.log("Loading the next page of results:", page);
+            let newPageLoaded = await this.loadPage(page, { cause: "illust navigation" });
+            if(!newPageLoaded)
+                return null;
+
+            // Now that we've loaded data, try to find the new image again.
+            console.log("Finishing navigation after data load");
         }
-        else
-        {
-            // If we don't know which page mediaId is on, start from initialPage.
-            page = this.initialPage;
-        }
-        
-        // Short circuit if we already know this is past the end.  This just avoids spamming
-        // logs.
-        if(!this.canLoadPage(page))
-            return null;
-
-        console.log("Loading the next page of results:", page);
-
-        // The page shouldn't already be loaded.  Double-check to help prevent bugs that might
-        // spam the server requesting the same page over and over.
-        if(this.idList.isPageLoaded(page))
-        {
-            console.error(`Page ${page} is already loaded`);
-            return null;
-        }
-
-        // Load a page.
-        let newPageLoaded = await this.loadPage(page, { cause: "illust navigation" });
-        if(!newPageLoaded)
-            return null;
-
-        // Now that we've loaded data, try to find the new image again.
-        console.log("Finishing navigation after data load");
-        return this.idList.getNeighboringMediaId(mediaId, next, options);
     }
 
     // Get the next or previous image to fromMediaId.  If we're at the end, loop back
@@ -717,7 +757,7 @@ export default class DataSource extends EventTarget
             return null;
         }
 
-        return next? this.idList.getFirstId():this.idList.getLastId();
+        return next? this.idList.getFirstMediaIdToView():this.idList.getLastMediaIdToView();
     }
 };
 
@@ -754,6 +794,8 @@ export class DataSourceFromPage extends DataSource
         console.log("Loading:", url.toString());
 
         let doc = await helpers.pixivRequest.fetchDocument(url);
+        if(doc == null)
+            throw new Error("Couldn't connect to Pixiv");
 
         let mediaIds = this.parseDocument(doc);
         if(mediaIds == null)

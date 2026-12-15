@@ -33,36 +33,13 @@ import Widget from '/vview/widgets/widget.js';
 import SavedSearchTags from '/vview/misc/saved-search-tags.js';
 import { TagSearchBoxWidget } from '/vview/widgets/tag-search-dropdown.js';
 import { DropdownMenuOpener } from '/vview/widgets/dropdown.js';
-import KeyStorage from '/vview/misc/key-storage.js';
-import BookmarkCounts from '/vview/misc/bookmark-counts.js';
+import { getSearchRequest, getSearchResults } from '/vview/sites/pixiv/search-request.js';
+import { hasExcludedTags } from '/vview/misc/search-tags.js';
+import { getSearchKey } from '/vview/misc/new-works.js';
 import RequestCache from '/vview/misc/request-cache.js';
-import PopularitySort, { getTierSearch, getTiersUnsupportedReason } from '/vview/sites/pixiv/data-sources/popularity-sort.js';
+import PopularityPages, { setupRankDropdown } from '/vview/sites/pixiv/data-sources/popularity-pages.js';
+import { getTierSearch, getTiersUnsupportedReason, hasExactTags } from '/vview/sites/pixiv/data-sources/popularity-sort.js';
 import { helpers } from '/vview/misc/helpers.js';
-
-// This is shared by all searches, so they share the same cache and rate limiting.
-let _bookmarkCounts = null;
-function getBookmarkCounts()
-{
-    const rateKey = "ppixiv-bookmark-count-rate";
-    _bookmarkCounts ??= new BookmarkCounts({
-        fetch: (...args) => (window.realFetch ?? window.fetch)(...args),
-        sleep: (ms, options) => helpers.other.sleep(ms, options),
-        storage: new KeyStorage("ppixiv-bookmark-counts"),
-
-        // Pixiv limits requests by IP, so share this between tabs.
-        rateStorage: {
-            load: () => JSON.parse(localStorage.getItem(rateKey)),
-            save: (state) => localStorage.setItem(rateKey, JSON.stringify(state)),
-        },
-
-        // If the user has viewed the image, we already know its bookmark count.
-        getKnownCount: (illustId) => {
-            let mediaId = helpers.mediaId.fromIllustId(illustId);
-            return ppixiv.mediaCache.getMediaInfoSync(mediaId, { full: true })?.bookmarkCount;
-        },
-    });
-    return _bookmarkCounts;
-}
 
 // Recent search pages that were loaded by our popularity sort.  Each combination of filters is a separate
 // data source, but they mostly use the same search pages.
@@ -85,11 +62,8 @@ export default class DataSource_Search extends DataSource
 
         this.cacheSearchTitle();
 
-        // Popularity sort state.  See _loadPopularityPage.
-        this._popularitySort = null;
-        this._popularityAbort = new AbortController();
-        this._popularityBookmarkCounts = new Map();
-        this._interruptedPages = new Set();
+        // This is created when it's first used.  See _createPopularityPages.
+        this._popularityPages = null;
     }
 
     // The start page is Pixiv's page number.  Our popularity sort's pages don't match up with it.
@@ -107,6 +81,9 @@ export default class DataSource_Search extends DataSource
     // Return true if we should leave out works the user has already bookmarked.  This is only
     // supported by our popularity sort.
     get _hideBookmarked() { return this.args.hash.get("hide-bookmarked") == "1"; }
+
+    // Likewise for works the user has already viewed.
+    get _hideSeen() { return this.args.hash.get("hide-seen") == "1"; }
 
     get hasNoResults()
     {
@@ -140,8 +117,7 @@ export default class DataSource_Search extends DataSource
     // Stop any popularity sort that's in progress.  If the page is needed later it'll be loaded again.
     interruptLoading()
     {
-        this._popularityAbort.abort();
-        this._popularityAbort = new AbortController();
+        this._popularityPages?.interrupt();
     }
 
     clearCachedRequests()
@@ -151,27 +127,6 @@ export default class DataSource_Search extends DataSource
 
     // Each page of our popularity sort can take several seconds to load.
     get preloadDistance() { return this._popularityMode != null? 15:0; }
-
-    loadPage(page, options)
-    {
-        let result = super.loadPage(page, options);
-
-        // If the page was interrupted, forget about it once it finishes.  Otherwise, it would be treated
-        // as the end of the results.
-        if(this._popularityMode != null)
-        {
-            result.finally(() => {
-                if(!this._interruptedPages.delete(page))
-                    return;
-
-                delete this.loadedPages[page];
-                if(this.firstEmptyPage == page)
-                    this.firstEmptyPage = -1;
-            });
-        }
-
-        return result;
-    }
 
     cacheSearchTitle = async() =>
     {
@@ -220,83 +175,33 @@ export default class DataSource_Search extends DataSource
         }
 
         if(this._popularityMode != null)
-            return await this._loadPopularityPage(page);
+        {
+            this._popularityPages ??= this._createPopularityPages();
+            return await this._popularityPages.loadPage();
+        }
 
-        let { url, args } = this._getSearchRequest({ tags, page });
-        let result = await helpers.pixivRequest.get(url, args);
-        let illusts = this._handleSearchResult(result);
+        let { url, args, excludedTags } = this._getSearchRequest({ tags, page });
+        let result = await helpers.pixivRequest.getOrThrow(url, args);
+        let { data: illusts, lastPage } = this._handleSearchResult(result, { excludedTags });
+
+        // Mark works that were posted since the last time the user looked at this search.  This only makes
+        // sense if they're sorted by date.
+        if((this.url.searchParams.get("order") ?? "date_d") == "date_d")
+            await this.updateNewWorks(getSearchKey(tags), illusts.map(({ id }) => id), { page });
 
         // Populate thumbnail data with this data.
         let mediaIds = await ppixiv.mediaCache.addMediaInfosPartial(illusts, "normal");
-        return { mediaIds };
+        return { mediaIds, allowEmpty: excludedTags.length > 0 && page < lastPage };
     }
 
-    // Return the API URL and arguments to request a page of search results using the filters in our
-    // URL.  apiArgs overrides API parameters.  If a parameter is null, it's removed.
-    _getSearchRequest({ tags, page, apiArgs={} })
+    // Return the API URL and arguments to request a page of this search.  See getSearchRequest.
+    _getSearchRequest(args)
     {
-        let args = { };
-        this.url.searchParams.forEach((value, key) => { args[key] = value; });
-
-        args.p = page;
-
-        // "artworks" and "illustrations" are different on the search page: "artworks" uses "/tag/TAG/artworks",
-        // and "illustrations" is "/tag/TAG/illustrations?type=illust_and_ugoira".
-        let searchType = this.url.searchParams.get("type");
-        let apiSearchType = null;
-
-        if(searchType == "artwork")
-        {
-            // "artwork" doesn't use the type field.
-            apiSearchType = "artworks";
-        }
-        else if(searchType == "illust_ugoira")
-        {
-            apiSearchType = "illustrations";
-            args.type = "illust_and_ugoira";
-        }
-        else if(searchType == "manga")
-        {
-            apiSearchType = "manga";
-            args.type = "manga";
-        }
-        else if(searchType == "ugoira")
-        {
-            apiSearchType = "illustrations";
-            args.type = "ugoira";
-        }
-        else
-            console.error("Invalid search type:", searchType);
-
-        let searchMode = this.url.searchParams.get("s_mode");
-        if(searchMode == "tag")
-            args.s_mode = "s_tag";
-        else if(searchMode == "tag_full")
-            args.s_mode = "s_tag_full";
-        else if(searchMode == "tc")
-            args.s_mode = "s_tc";
-        else if(searchMode == "tag_tc")
-            args.s_mode = "s_tag_tc";
-        else
-        {
-            console.error("Invalid search mode:", searchMode);
-            args.s_mode = "s_tag";
-        }
-
-        for(let [key, value] of Object.entries(apiArgs))
-        {
-            if(value == null)
-                delete args[key];
-            else
-                args[key] = value;
-        }
-
-        let url = "/ajax/search/" + apiSearchType + "/" + encodeURIComponent(tags);
-        return { url, args };
+        return getSearchRequest(this.url, args);
     }
 
-    // Store tag info from a search result, and return its list of works.
-    _handleSearchResult(result, { storeRelatedTags=true }={})
+    // Store tag info from a search result, and return its works.  See getSearchResults.
+    _handleSearchResult(result, { storeRelatedTags=true, excludedTags }={})
     {
         let body = result.body;
 
@@ -319,76 +224,44 @@ export default class DataSource_Search extends DataSource
         }
         ppixiv.tagTranslations.addTranslations(translations);
 
-        // /ajax/search/illustrations returns results in body.illust.
-        // /ajax/search/artworks returns results in body.illustManga.
-        // /ajax/search/manga returns results in body.manga.
-        let illusts = body.illust || body.illustManga || body.manga;
-        return illusts.data;
+        return getSearchResults(result, { excludedTags });
     }
 
-    // Load a page using our own popularity sort.  Each page is one sorted block.
-    async _loadPopularityPage(page)
+    // Create our own popularity sort.  Each page is one sorted block.
+    _createPopularityPages()
     {
-        let { signal } = this._popularityAbort;
+        let mode = this._popularityMode;
+        let unsupportedReason = getTiersUnsupportedReason({
+            tags: this._searchTags,
+            searchMode: this.url.searchParams.get("s_mode"),
+        });
 
-        if(this._popularitySort == null)
-        {
-            let unsupportedReason = getTiersUnsupportedReason({
-                tags: this._searchTags,
-                searchMode: this.url.searchParams.get("s_mode"),
-            });
+        let popularityPages = new PopularityPages({
+            dataSource: this,
+            mode,
+            useTiers: unsupportedReason == null,
+            loadWholeSearch: unsupportedReason == "already-tiered",
+            config: {
+                // This is the same filter Pixiv uses for Premium users.
+                minBookmarks: parseInt(this.url.searchParams.get("blt")) || 0,
+            },
+            fetchPage: (args) => this._fetchPopularityPage(args),
 
-            this._popularitySort = new PopularitySort({
-                mode: this._popularityMode,
-                useTiers: unsupportedReason == null,
-                config: {
-                    // This is the same filter Pixiv uses for Premium users.
-                    minBookmarks: parseInt(this.url.searchParams.get("blt")) || 0,
-                },
-                fetchPage: (args) => this._fetchPopularityPage(args),
-                getCounts: (works, options) => getBookmarkCounts().getMany(works, options),
-                countUncached: (works) => getBookmarkCounts().countUncached(works),
-                onBlockGathered: (works) => this._preloadPopularityThumbnails(works),
-                onStatus: (status) => this._showPopularityStatus(status),
-            });
+            // Changes to these don't affect blocks that are already loaded, so works don't disappear.
+            isHidden: ({ illustId, bookmarkData }) =>
+                (this._hideBookmarked && bookmarkData != null) ||
+                (this._hideSeen && ppixiv.seenWorks.has(illustId)),
+        });
 
-            if(this._popularityMode == "hybrid" && unsupportedReason == "title-search")
-                this._showPopularityMessage("Popular works can't be found by title or caption.  Sorting recent works instead.");
-        }
+        if(mode == "hybrid" && unsupportedReason == "title-search")
+            popularityPages.showMessage("Popular works can't be found by title or caption.  Sorting recent works instead.");
+        else if(mode == "hybrid" && unsupportedReason == "exact-groups")
+            popularityPages.showMessage("Popular works can't be found by exact tags with \"or\" or parentheses.  Sorting recent works instead.");
 
-        try {
-            let works = await this._popularitySort.nextBlock({ signal });
-            if(works == null)
-                return;
-
-            for(let { mediaId, bookmarkCount } of works)
-                this._popularityBookmarkCounts.set(mediaId, bookmarkCount);
-
-            let pausedUntil = getBookmarkCounts().pausedUntil;
-            if(pausedUntil != null)
-            {
-                let time = new Date(pausedUntil).toLocaleTimeString();
-                this._showPopularityMessage(`Pixiv is limiting requests.  Bookmark counts are paused until ${time}.`);
-            }
-
-            return { mediaIds: works.map(({ mediaId }) => mediaId) };
-        } catch(e) {
-            if(signal.aborted)
-            {
-                console.log(`Loading page ${page} was interrupted`);
-                this._interruptedPages.add(page);
-                return;
-            }
-
-            // End the results here.
-            console.error("Error loading popular works:", e);
-            this._showPopularityMessage("Couldn't load popular works from Pixiv");
-        } finally {
-            this._hidePopularityProgress();
-        }
+        return popularityPages;
     }
 
-    // Load a search page for PopularitySort.
+    // Load a search page for PopularityPages.
     async _fetchPopularityPage({ tier, page, signal, retry: retryingPage=false })
     {
         if(retryingPage)
@@ -398,12 +271,15 @@ export default class DataSource_Search extends DataSource
         if(tier != null)
             tags = getTierSearch(tags, tier);
 
-        let { url, args } = this._getSearchRequest({
-            tags, page,
+        // Remove filters that only work with Premium.  We handle the bookmark count ourself.
+        let apiArgs = { q: tags, order: "date_d", blt: null, bgt: null };
 
-            // Remove filters that only work with Premium.  We handle the bookmark count ourself.
-            apiArgs: { q: tags, order: "date_d", blt: null, bgt: null },
-        });
+        // Exact searches only match the plain users入り tags.  Search for regular tags and check them below.
+        let checkExactTags = tier != null && this.url.searchParams.get("s_mode") == "tag_full";
+        if(checkExactTags)
+            apiArgs.s_mode = "s_tag";
+
+        let { url, args, excludedTags } = this._getSearchRequest({ tags, page, apiArgs });
 
         // The order of arguments depends on which filters were changed first.
         let cacheKey = JSON.stringify([url, Object.entries(args).sort()]);
@@ -431,14 +307,19 @@ export default class DataSource_Search extends DataSource
         // filters, so we can only use these if there aren't any.
         let popular = [];
         if(tier == null && page == 1 && !this._hasSearchFilters)
+        {
             popular = [...result.body.popular?.permanent ?? [], ...result.body.popular?.recent ?? []];
+            popular = popular.filter(({ tags }) => !hasExcludedTags(tags ?? [], excludedTags));
+        }
 
         // Related tags for tier searches are for the users入り tag.
-        let illusts = this._handleSearchResult(result, { storeRelatedTags: tier == null });
-        let { lastPage } = result.body.illust || result.body.illustManga || result.body.manga;
+        let { data: illusts, lastPage } = this._handleSearchResult(result, { storeRelatedTags: tier == null, excludedTags });
+        if(checkExactTags)
+            illusts = illusts.filter(({ tags }) => hasExactTags(tags ?? [], this._searchTags));
+
         return {
-            works: await this._registerPopularityWorks(illusts, { cached }),
-            popularWorks: await this._registerPopularityWorks(popular, { cached }),
+            mediaIds: await this._registerPopularityWorks(illusts, { cached }),
+            popularMediaIds: await this._registerPopularityWorks(popular, { cached }),
             lastPage,
         };
     }
@@ -458,11 +339,10 @@ export default class DataSource_Search extends DataSource
         return false;
     }
 
-    // Register works from a search page.  If cached is true, this is an older response.
+    // Register works from a search page, and return their media IDs.  If cached is true, this is an older
+    // response.
     async _registerPopularityWorks(illusts, { cached })
     {
-        illusts = illusts.filter((illust) => !illust.isAdContainer);
-
         // The user may have changed bookmarks since we got this response.  Use what we know now, so we
         // don't overwrite it with old data.
         if(cached)
@@ -475,102 +355,13 @@ export default class DataSource_Search extends DataSource
             }
         }
 
-        let works = illusts.map(({ id, createDate, tags, userId, bookmarkData }) => ({
-            illustId: id,
-            mediaId: helpers.mediaId.fromIllustId(id),
-            createDate,
-
-            // Leave out muted works, so we don't look up bookmark counts for them.
-            hidden: ppixiv.muting.anyTagMuted(tags) != null || ppixiv.muting.isUserIdMuted(userId) ||
-                (this._hideBookmarked && bookmarkData != null),
-        }));
-
-        await ppixiv.mediaCache.addMediaInfosPartial(illusts, "normal");
-        return works;
-    }
-
-    // Start loading thumbnails for a block while we're looking up its bookmark counts, so they're ready
-    // when it's displayed.
-    _preloadPopularityThumbnails(works)
-    {
-        // If the user is viewing an image, don't slow it down.
-        if(!this.active || ppixiv.app.getDisplayedScreen() != "search")
-            return;
-
-        let { signal } = this._popularityAbort;
-        for(let { mediaId } of works)
-        {
-            let url = ppixiv.mediaCache.getMediaInfoSync(mediaId, { full: false })?.previewUrls[0];
-            if(url == null)
-                continue;
-
-            let img = document.createElement("img");
-            img.src = url;
-
-            // This cancels the image if the search is interrupted.
-            helpers.other.waitForImageLoad(img, signal);
-        }
-    }
-
-    _showPopularityStatus({ type, tier, tiers, done, total, cooldownUntil, oldestDate })
-    {
-        if(type == "no-tiers")
-            this._showPopularityMessage("No works are tagged as popular.  Sorting recent works instead.");
-        else if(type == "coverage")
-            this._showPopularityMessage(`Sorted works back to ${new Date(oldestDate).toLocaleDateString()}`);
-        else if(type == "gave-up")
-            this._showPopularityMessage("Stopped searching, since all of the recent results were hidden by filters");
-        else if(type == "searching")
-            this._showPopularityProgress(tier? `Searching ${tier}+ bookmarks...`:"Searching recent works...");
-        else if(type == "counting" && cooldownUntil != null)
-        {
-            let time = new Date(cooldownUntil).toLocaleTimeString();
-            this._showPopularityProgress(`Waiting for Pixiv until ${time}: ${done} / ${total}`);
-        }
-        else if(type == "counting" && done < total)
-        {
-            let label = tiers[0] == null? "recent works":`${tiers[tiers.length-1]}+ bookmarks`;
-            this._showPopularityProgress(`Sorting ${label}: ${done} / ${total}`);
-        }
-    }
-
-    // Show a regular message.
-    _showPopularityMessage(message)
-    {
-        if(this.active)
-            ppixiv.message.show(message);
-    }
-
-    // Show the popularity sort's progress.  This stays until _hidePopularityProgress is called.
-    _showPopularityProgress(message)
-    {
-        // Don't show this on top of images, or replace other messages.
-        if(!this.active || ppixiv.app.getDisplayedScreen() != "search")
-            return;
-        if(ppixiv.message.currentMessage != null && ppixiv.message.currentMessage != this._popularityProgress)
-            return;
-
-        // This is called for each request, so don't update too often.
-        let now = Date.now();
-        if(ppixiv.message.currentMessage != null && now < this._nextPopularityProgressAt)
-            return;
-
-        this._nextPopularityProgressAt = now + 500;
-        this._popularityProgress = message;
-        ppixiv.message.show(message, { timeout: null });
-    }
-
-    _hidePopularityProgress()
-    {
-        if(this._popularityProgress != null && ppixiv.message.currentMessage == this._popularityProgress)
-            ppixiv.message.hide();
-        this._popularityProgress = null;
+        return await ppixiv.mediaCache.addMediaInfosPartial(illusts, "normal");
     }
 
     // Show bookmark counts on thumbnails when we're sorting by them.
     getThumbnailLabel(mediaId)
     {
-        return this._popularityBookmarkCounts.get(mediaId)?.toLocaleString();
+        return this._popularityPages?.getThumbnailLabel(mediaId);
     }
 
     get pageTitle()
@@ -624,6 +415,7 @@ class UI extends Widget
                 <div class=box-button-row>
                     ${ helpers.createBoxLink({label: "Ages",    classes: ["ages-button"] }) }
                     ${ helpers.createBoxLink({label: "Sort",    classes: ["sort-button"] }) }
+                    ${ helpers.createBoxLink({label: "Rank by",    classes: ["rank-button"] }) }
                     ${ helpers.createBoxLink({label: "Type",    classes: [["search-type-button"]] }) }
                     ${ helpers.createBoxLink({label: "Search mode",    classes: ["search-mode-button"] }) }
                     ${ helpers.createBoxLink({label: "Image size",    classes: ["image-size-button"] }) }
@@ -633,6 +425,7 @@ class UI extends Widget
                     ${ helpers.createBoxLink({label: "Time",    classes: ["time-ago-button"] }) }
                     ${ helpers.createBoxLink({label: "Hide AI",    popup: "Show or hide AI works",   dataType: "hide-ai" }) }
                     ${ helpers.createBoxLink({label: "Hide bookmarked", popup: "Show or hide works you've bookmarked", dataType: "hide-bookmarked" }) }
+                    ${ helpers.createBoxLink({label: "Hide seen", popup: "Show or hide works you've viewed", dataType: "hide-seen" }) }
                     ${ helpers.createBoxLink({label: "Reset", popup: "Clear all search options", classes: ["reset-search"] }) }
                 </div>
             </div>
@@ -658,7 +451,7 @@ class UI extends Widget
         let usingPopularitySort = dataSource._popularityMode != null;
         if(usingPopularitySort)
             this.querySelector(".bookmark-count-button").classList.remove("premium-only");
-        let clearPopularitySort = {"#popsort": null};
+        let clearPopularitySort = {"#popsort": null, "#rank": null};
         if(!ppixiv.pixivInfo.premium)
             clearPopularitySort = { ...clearPopularitySort, blt: null, bgt: null };
 
@@ -670,13 +463,13 @@ class UI extends Widget
             setupOptions: { fields: {order: "date", ...clearPopularitySort} }
         }, {
             createOptions: { label: "Popularity",          classes: ["premium-only"] },
-            setupOptions: { fields: {order: "popular_d", "#popsort": null} }
+            setupOptions: { fields: {order: "popular_d", "#popsort": null, "#rank": null} }
         }, {
             createOptions: { label: "Popular with men",    classes: ["premium-only"] },
-            setupOptions: { fields: {order: "popular_male_d", "#popsort": null} }
+            setupOptions: { fields: {order: "popular_male_d", "#popsort": null, "#rank": null} }
         }, {
             createOptions: { label: "Popular with women",  classes: ["premium-only"] },
-            setupOptions:  { fields: {order: "popular_female_d", "#popsort": null} }
+            setupOptions:  { fields: {order: "popular_female_d", "#popsort": null, "#rank": null} }
         }, {
             // These are our own sorts, which don't need premium.  See popularity-sort.js.
             createOptions: {
@@ -693,6 +486,11 @@ class UI extends Widget
             },
             setupOptions: { fields: {order: null, "#popsort": "crawl"} }
         }]);
+
+        // Choose how works are ordered by our popularity sort.
+        let rankButton = this.querySelector(".rank-button");
+        rankButton.hidden = !usingPopularitySort;
+        setupRankDropdown(dataSource, rankButton);
 
         dataSource.setupDropdown(this.querySelector(".search-type-button"), [{
             createOptions: { label: "All",             dataset: { default: true } },
@@ -720,6 +518,13 @@ class UI extends Widget
             fields: {"#hide-bookmarked": "1"},
         });
         this.root.querySelector(`[data-type='hide-bookmarked']`).hidden = !usingPopularitySort;
+
+        dataSource.setItem(this.root, {
+            type: "hide-seen",
+            toggle: true,
+            fields: {"#hide-seen": "1"},
+        });
+        this.root.querySelector(`[data-type='hide-seen']`).hidden = !usingPopularitySort || !ppixiv.settings.get("remember_seen_works");
 
         // Hide "Hide AI" if the user's global setting hides it.  This API doesn't really
         // make sense, it would be a lot cleaner if the global setting just set the default.
@@ -890,7 +695,9 @@ class UI extends Widget
 
                 let args = new helpers.args(url);
                 args.hash.delete("popsort");
+                args.hash.delete("rank");
                 args.hash.delete("hide-bookmarked");
+                args.hash.delete("hide-seen");
                 if(!ppixiv.pixivInfo.premium)
                 {
                     args.query.delete("blt");

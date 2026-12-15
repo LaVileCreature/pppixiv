@@ -8,6 +8,7 @@ import { helpers } from '/vview/misc/helpers.js';
 export default class DataSource_Illust extends DataSource
 {
     get name() { return "illust"; }
+    get allowHidingWorks() { return false; }
 
     constructor(args)
     {

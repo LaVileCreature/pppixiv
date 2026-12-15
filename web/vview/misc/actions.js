@@ -5,6 +5,8 @@ import RecentBookmarkTags from '/vview/misc/recent-bookmark-tags.js';
 import PixivUgoiraDownloader from '/vview/misc/pixiv-ugoira-downloader.js';
 import CreateZIP from '/vview/misc/create-zip.js';
 import * as Recaptcha from '/vview/util/recaptcha.js';
+import { downloadFiles } from '/vview/misc/download-files.js';
+import { ProgressMessage } from '/vview/widgets/message-widget.js';
 import { downloadPixivImage } from '/vview/util/gm-download.js';
 import { helpers } from '/vview/misc/helpers.js';
 
@@ -35,6 +37,11 @@ export default class Actions
             "restrict": options.private? 1:0,
         }
         let result = await helpers.pixivRequest.post("/ajax/illusts/bookmarks/add", request);
+        if(result.error)
+        {
+            ppixiv.message.show(`Couldn't ${wasBookmarked? "edit bookmark":"bookmark image"}: ${result.message}`);
+            return;
+        }
 
         // If this is a new bookmark, last_bookmark_id is the new bookmark ID.
         // If we're editing an existing bookmark, last_bookmark_id is null and the
@@ -133,7 +140,13 @@ export default class Actions
 
         // If we're modifying tags, we need bookmark details loaded, so we can preserve
         // the current privacy status.  This will insert the info into mediaInfo.bookmarkData.
-        let bookmarkTags = await ppixiv.extraCache.loadBookmarkDetails(mediaId);
+        let bookmarkTags;
+        try {
+            bookmarkTags = await ppixiv.extraCache.loadBookmarkDetails(mediaId);
+        } catch(e) {
+            ppixiv.message.show(`Couldn't edit bookmark: ${e.message}`);
+            return;
+        }
 
         let bookmarkParams = {
             // Don't auto-like if we're editing an existing bookmark.
@@ -186,6 +199,11 @@ export default class Actions
         let result = await helpers.pixivRequest.post("/ajax/illusts/bookmarks/remove", {
             bookmarkIds: [bookmarkId],
         });
+        if(result.error)
+        {
+            ppixiv.message.show(`Couldn't remove bookmark: ${result.message}`);
+            return;
+        }
 
         console.log("Removing bookmark finished");
         mediaInfo.bookmarkData = null;
@@ -271,6 +289,11 @@ export default class Actions
             bookmarkIds: [bookmarkId],
             bookmarkRestrict: private_bookmark? "private":"public",
         });
+        if(result.error)
+        {
+            ppixiv.message.show(`Couldn't edit bookmark: ${result.message}`);
+            return;
+        }
 
         // Update bookmark info.
         mediaInfo.bookmarkData = {
@@ -283,7 +306,10 @@ export default class Actions
 
     // Show a prompt to enter tags, so the user can add tags that aren't already in the
     // list.  Add the bookmarks to recents, and bookmark the image with the entered tags.
-    static async addNewBookmarkTag(mediaId)
+    //
+    // getSelectedTags returns the tags that are selected in the tag list, which may not be saved yet, or
+    // null if they're not known.
+    static async addNewBookmarkTag(mediaId, { getSelectedTags=() => null }={})
     {
         console.log("Show tag prompt");
 
@@ -298,7 +324,13 @@ export default class Actions
 
         // This should already be loaded, since the only way to open this prompt is
         // in the tag dropdown.
-        let bookmarkTags = await ppixiv.extraCache.loadBookmarkDetails(mediaId);
+        let bookmarkTags;
+        try {
+            bookmarkTags = getSelectedTags() ?? await ppixiv.extraCache.loadBookmarkDetails(mediaId);
+        } catch(e) {
+            ppixiv.message.show(`Couldn't add tags: ${e.message}`);
+            return;
+        }
 
         // Add each tag the user entered to the tag list to update it.
         let activeTags = [...bookmarkTags];
@@ -343,6 +375,13 @@ export default class Actions
         let result = await helpers.pixivRequest.post("/ajax/illusts/like", {
             "illust_id": illustId,
         });
+        if(result.error)
+        {
+            console.error(`Couldn't like ${mediaId}:`, result.message);
+            if(!quiet)
+                ppixiv.message.show(`Couldn't like image: ${result.message}`);
+            return;
+        }
 
         // If is_liked is true, we already liked the image, so this had no effect.
         let wasAlreadyLiked = result.body.is_liked;
@@ -383,6 +422,12 @@ export default class Actions
 
         // We need to do this differently depending on whether we were already following the user.
         let userInfo = await ppixiv.userCache.getUserInfo(userId, { full: true });
+        if(userInfo == null)
+        {
+            ppixiv.message.show(`Error following user ${userId}: ${ppixiv.userCache.getUserLoadError(userId)}`);
+            return;
+        }
+
         if(userInfo.isFollowed)
         {
             // If we were already following, we're just updating privacy.  We don't update follow
@@ -409,8 +454,7 @@ export default class Actions
 
         // Pixiv enables recaptcha for follows only for some users.  If it's enabled for this user,
         // get a token for the follow.
-        let useRecaptcha = ppixiv.pixivInfo?.pixivTests?.recaptcha_follow_user;
-        if(useRecaptcha)
+        if(Recaptcha.requiredForFollows(ppixiv.pixivInfo?.pixivTests))
         {
             console.log("Requesting recaptcha token for follow");
             let token = await Recaptcha.getRecaptchaToken("www/follow_user");
@@ -532,12 +576,19 @@ export default class Actions
             id: userId,
         });
 
+        // This is an old API, so if the request succeeded, don't worry about what it returned.
+        if(result.error && !result.ok)
+        {
+            ppixiv.message.show(`Error unfollowing user ${userId}: ${result.message}`);
+            return;
+        }
+
         let userData = await ppixiv.userCache.getUserInfo(userId);
 
         // Record that we're no longer following and refresh the UI.
         ppixiv.userCache.updateCachedFollowInfo(userId, false);
 
-        ppixiv.message.show("Unfollowed " + userData.name);
+        ppixiv.message.show("Unfollowed " + (userData?.name ?? userId));
     }
     
     // Image downloading
@@ -546,8 +597,15 @@ export default class Actions
     static async downloadIllust(mediaId, downloadType)
     {
         let mediaInfo = await ppixiv.mediaCache.getMediaInfo(mediaId);
+        if(mediaInfo == null)
+        {
+            ppixiv.message.show(`Couldn't save image: ${ppixiv.mediaCache.getMediaLoadError(mediaId) ?? "Unknown error"}`);
+            return;
+        }
+
         let userInfo = await ppixiv.userCache.getUserInfo(mediaInfo.userId);
-        console.log(`Download ${mediaId} with type $[downloadType}`);
+        let userName = userInfo?.name ?? mediaInfo.userName;
+        console.log(`Download ${mediaId} with type ${downloadType}`);
 
         if(downloadType == "MKV")
         {
@@ -571,12 +629,21 @@ export default class Actions
         if(downloadType == "image")
             pages = [mangaPage];
 
-        ppixiv.message.show(pages.length > 1? `Downloading ${pages.length} pages...`:`Downloading image...`);
+        // If we're trying again after some pages failed, use the pages we already have.
+        let downloadKey = `${downloadType}/${mediaId}`;
+        let results = this._unfinishedDownload?.key == downloadKey? this._unfinishedDownload.results:new Array(pages.length).fill(null);
+        this._unfinishedDownload = null;
 
-        let results = new Array(pages.length);
+        let progress = new ProgressMessage();
+        let failed;
         try {
+            progress.show(pages.length > 1? `Downloading ${pages.length} pages...`:`Downloading image...`);
+
             for(let [idx, page] of pages.entries())
             {
+                if(results[idx] != null)
+                    continue;
+
                 let pageMediaId = helpers.mediaId.getMediaIdForPage(mediaId, page);
 
                 // If translations for this image are enabled, try to save the image with translations.
@@ -591,38 +658,53 @@ export default class Actions
                 }
             }
 
-            // Download the rest of the images normally, a few at a time.  If one fails, stop.
-            let remaining = [...pages.entries()].filter(([idx]) => results[idx] == null);
-            let downloadImages = async() =>
-            {
-                while(remaining.length > 0)
-                {
-                    let [idx, page] = remaining.shift();
-                    let url = mediaInfo.mangaPages[page].urls.original;
-                    try {
-                        let result = await downloadPixivImage(url);
-                        result.extension = helpers.strings.getExtension(url);
-                        results[idx] = result;
-                    } catch(e) {
-                        remaining = [];
-                        throw e;
-                    }
-                }
-            };
-            await Promise.all([downloadImages(), downloadImages(), downloadImages()]);
+            // Download the rest of the images normally.
+            failed = await downloadFiles(results, {
+                sleep: helpers.other.sleep,
+                onProgress: ({ done, total }) => {
+                    if(total > 1)
+                        progress.show(`Downloading pages: ${done} / ${total}`);
+                },
+                download: async(idx) => {
+                    let url = mediaInfo.mangaPages[pages[idx]].urls.original;
+                    let result = await downloadPixivImage(url);
+                    result.extension = helpers.strings.getExtension(url);
+                    return result;
+                },
+            });
         } catch(e) {
-            ppixiv.message.show(e.toString());
+            console.error("Couldn't save image:", e);
+            ppixiv.message.show(`Couldn't save image: ${e.message ?? e}`, { timeout: 10000 });
             return;
+        } finally {
+            progress.hide();
         }
 
-        ppixiv.message.hide();
+        if(failed.length > 0)
+        {
+            let { error } = failed[0];
+            console.error("Couldn't download pages:", failed);
+            let message = `Couldn't save image: ${error?.message ?? error}`;
+            if(pages.length > 1)
+            {
+                // Remember the pages that worked.  Only do this for the last download, so we don't use too
+                // much memory.
+                this._unfinishedDownload = { key: downloadKey, results };
+                let pageNumbers = failed.slice(0, 5).map(({ index }) => pages[index] + 1).join(", ");
+                if(failed.length > 5)
+                    pageNumbers += "...";
+                message = `Couldn't download ${failed.length == 1? "page":"pages"} ${pageNumbers}: ${error?.message ?? error}.  Save again to try only what's missing.`;
+            }
+            ppixiv.message.show(message, { timeout: 10000 });
+            return;
+        }
 
         // If there's just one image, save it directly.
         if(pages.length == 1)
         {
             let blob = new Blob([results[0]]);
             let ext = results[0].extension;
-            let filename = userInfo.name + " - " + mediaInfo.illustId;
+            let filename = userName + " - " + mediaInfo.illustId;
 
             // If this is a single page of a manga post, include the page number.
             if(downloadType == "image" && mediaInfo.mangaPages.length > 1)
@@ -645,7 +727,7 @@ export default class Actions
 
         // Create the ZIP.
         let zip = new CreateZIP(filenames, results);
-        let filename = userInfo.name + " - " + mediaInfo.illustId + " - " + mediaInfo.illustTitle + ".zip";
+        let filename = userName + " - " + mediaInfo.illustId + " - " + mediaInfo.illustTitle + ".zip";
         helpers.saveBlob(zip, filename);
     }
 
@@ -676,6 +758,12 @@ export default class Actions
 
         let url = "/ajax/user/" + ppixiv.pixivInfo.userId + "/illusts/bookmark/tags";
         let result = await helpers.pixivRequest.get(url, {});
+        if(result.error)
+        {
+            ppixiv.message.show(`Couldn't load bookmark tags: ${result.message}`);
+            return null;
+        }
+
         let bookmarkTags = [];
         let addTag = (tag) => {
             // Ignore "untagged".

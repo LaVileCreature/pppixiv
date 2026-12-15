@@ -29,7 +29,7 @@ export default class MessageWidget extends Widget
         this.clearTimer();
 
         this.currentMessage = message;
-        this.root.querySelector(".message").innerHTML = message;
+        this.root.querySelector(".message").textContent = message;
 
         this.root.classList.add("show");
         this.root.classList.remove("centered");
@@ -51,5 +51,32 @@ export default class MessageWidget extends Widget
         this.clearTimer();
         this.currentMessage = null;
         this.root.classList.remove("show");
+    }
+}
+
+// Show the progress of something that takes a while.  This stays visible until hide() is called, but
+// doesn't replace other messages that are shown in the meantime.
+export class ProgressMessage
+{
+    constructor()
+    {
+        this._message = null;
+    }
+
+    show(message)
+    {
+        let { currentMessage } = ppixiv.message;
+        if(message == currentMessage || (currentMessage != null && currentMessage != this._message))
+            return;
+
+        this._message = message;
+        ppixiv.message.show(message, { timeout: null });
+    }
+
+    hide()
+    {
+        if(this._message != null && ppixiv.message.currentMessage == this._message)
+            ppixiv.message.hide();
+        this._message = null;
     }
 }

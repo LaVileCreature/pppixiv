@@ -23,13 +23,7 @@ export default class DataSource_MangaPages extends DataSource
     async loadPageInternal(page)
     {
         let url = `/ajax/series/${this.seriesId}`;
-        let result = await helpers.pixivRequest.get(url, { p: page });
-        if(result.error)
-        {
-            ppixiv.message.show("Error reading series: " + result.message);
-            return;
-        }
-
+        let result = await helpers.pixivRequest.getOrThrow(url, { p: page });
         let { body } = result;
 
         // Add translations.

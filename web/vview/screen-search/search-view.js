@@ -195,6 +195,11 @@ export default class SearchView extends Widget
                 </div>
 
                 <div class=thumbnails></div>
+
+                <div class=load-status hidden>
+                    <div class=message></div>
+                    <div class="box-link continue-button"></div>
+                </div>
             </div>
         `});
 
@@ -207,6 +212,18 @@ export default class SearchView extends Widget
         this.grid = new ThumbnailGrid({
             container: this.thumbnailBox
         });
+
+        // The box shown at the end of the results if we stopped loading for some reason.
+        this._loadStatusBox = this.root.querySelector(".load-status");
+        this._loadStatusBox.querySelector(".continue-button").addEventListener("click", this._continueLoading, this._signal);
+        this._pageToRetry = null;
+
+        // The pages that have something to show, or null if we don't know yet.
+        this._pagesWithThumbs = null;
+
+        // Stop loading after this many pages in a row that don't have anything to show.
+        this._maxHiddenPages = 3;
+        this._stoppedAtHiddenPages = false;
 
         this.artistHeader = this.querySelector(".artist-header");
 
@@ -324,6 +341,10 @@ export default class SearchView extends Widget
         ppixiv.settings.addEventListener("thumbnail_style", () => this.updateFromSettings(), this._signal);
         ppixiv.settings.addEventListener("pixiv_cdn", () => this.updateFromSettings(), this._signal);
         ppixiv.settings.addEventListener("show_ai_icon", () => this.refreshAllBookmarkIcons(), this._signal);
+        ppixiv.settings.addEventListener("hide_ai_works", () => this.refreshAfterMuteChange(), this._signal);
+        ppixiv.settings.addEventListener("hide_muted_works", () => this.refreshAfterMuteChange(), this._signal);
+        ppixiv.settings.addEventListener("remember_seen_works", () => this._refreshSeen(), this._signal);
+        ppixiv.seenWorks.addEventListener("changed", (e) => this._refreshSeen(e.illustId), this._signal);
         ppixiv.muting.addEventListener("mutes-changed", () => this.refreshAfterMuteChange(), this._signal);
 
         this.updateFromSettings();
@@ -413,6 +434,10 @@ export default class SearchView extends Widget
             this._clearThumbs();
 
             this._mediaIdExpandedCache = null;
+            this._pageToRetry = null;
+            this._pagesWithThumbs = null;
+            this._maxHiddenPages = 3;
+            this._stoppedAtHiddenPages = false;
 
             this.dataSource = dataSource;
 
@@ -421,6 +446,7 @@ export default class SearchView extends Widget
 
             // Set the header now if it's already known.
             this.refreshHeader();
+            this._refreshLoadStatus();
         }
 
         this.loadExpandedMediaIds();
@@ -473,14 +499,21 @@ export default class SearchView extends Widget
     {
         // We'll only load the next or previous page if we have a thumbnail displayed.
         let loadPage = this._dataSourcePageToLoad;
+        this._pageToRetry = null;
         if(loadPage == null)
+        {
+            this._refreshLoadStatus();
             return;
+        }
 
         // Hide "no results" if it's shown while we load data.
         let noResults = this.root.querySelector(".no-results");
         noResults.hidden = true;
 
-        await this.dataSource.loadPage(loadPage, { cause });
+        // Clear any previous error while we try again.
+        let loadPromise = this.dataSource.loadPage(loadPage, { cause });
+        this._refreshLoadStatus();
+        await loadPromise;
 
         // Stop if the data source changed while we were loading.
         signal.throwIfAborted();
@@ -503,33 +536,119 @@ export default class SearchView extends Widget
         })();
     }
 
+    // If we stopped loading before the end of the results, say why at the end of the list.
+    _refreshLoadStatus()
+    {
+        let message = null, button = null;
+        let error = this.dataSource?.failedPages.values().next().value;
+        if(error != null)
+        {
+            message = `Couldn't load more results: ${error.message ?? error}`;
+            button = "Retry";
+        }
+        else if(this._stoppedAtHiddenPages)
+        {
+            message = "The next results are all hidden by your settings";
+            button = "Keep looking";
+        }
+        else if(this._pagesWithThumbs?.size == 0 && this.dataSource?.idList.getFirstId() != null && this.dataSource.loadedAllPages)
+            message = "All results are hidden by your settings";
+
+        this._loadStatusBox.hidden = message == null;
+        this._loadStatusBox.querySelector(".message").innerText = message ?? "";
+        this._loadStatusBox.querySelector(".continue-button").hidden = button == null;
+        this._loadStatusBox.querySelector(".continue-button").innerText = button ?? "";
+    }
+
+    // The button in the load status box was clicked.
+    _continueLoading = () =>
+    {
+        let failedPage = this.dataSource?.failedPages.keys().next().value;
+        if(failedPage != null)
+        {
+            this._pageToRetry = failedPage;
+            ppixiv.mediaCache.clearTemporaryErrors();
+            ppixiv.userCache.clearTemporaryErrors();
+        }
+        else if(this._stoppedAtHiddenPages)
+            this._maxHiddenPages += 3;
+
+        this.loadDataSourcePage({ cause: "continue" });
+    }
+
+    // Return the next page to load after (or before) the last page that's displayed.  Return null if there's
+    // already something else to display, or if we shouldn't load anything.
+    _findPageToLoad(page, { next })
+    {
+        let hiddenPages = 0;
+        while(true)
+        {
+            page += next? +1:-1;
+            if(!this.dataSource.idList.isPageLoaded(page))
+                break;
+
+            // If this page has thumbs, we just haven't created them yet.
+            if(this._pagesWithThumbs?.has(page))
+                return null;
+            hiddenPages++;
+        }
+
+        if(hiddenPages == 0)
+            this._maxHiddenPages = 3;
+
+        if(!this.dataSource.canLoadPage(page) || this.dataSource.isPageFinished(page) || this.dataSource.failedPages.has(page))
+            return null;
+
+        // If the user has hidden everything we're finding, don't load the whole search looking for more.
+        if(hiddenPages >= this._maxHiddenPages)
+        {
+            if(next)
+                this._stoppedAtHiddenPages = true;
+            return null;
+        }
+        return page;
+    }
+
     // Return the next data source page we want to load.
+    //
+    // This doesn't return pages that failed to load, unless the user asked to try again.
     //
     // This can return a page that's already being loaded by something else, such as by navigating past
     // the last image.  We still need to wait for it, so we refresh when it finishes.
     get _dataSourcePageToLoad()
     {
+        this._stoppedAtHiddenPages = false;
+
+        if(this._pageToRetry != null)
+            return this._pageToRetry;
+
         // We load pages when the last thumbs on the previous page are loaded, but the first
         // time through there's no previous page to reach the end of.  Always make sure the
         // first page is loaded (usually page 1).
         if(this.dataSource && !this.dataSource.isPageFinished(this.dataSource.initialPage))
-            return this.dataSource.initialPage;
+            return this.dataSource.failedPages.has(this.dataSource.initialPage)? null:this.dataSource.initialPage;
 
         // After the first page, don't load anything if there are no thumbs.  This avoids uncontrolled
         // loading: if we start on page 1000 and there's nothing there, we don't want to try loading
         // 999, 998, 997 endlessly looking for content.  The only thing that triggers more loads is
         // a previously loaded thumbnail coming nearby.
+        //
+        // The exception is if there were results, but they're all hidden.
         let thumbs = this.getLoadedThumbs();
         if(thumbs.length == 0)
-            return null;
+        {
+            if(!this.dataSource?.idList.isPageLoaded(this.dataSource.initialPage))
+                return null;
+            return this._findPageToLoad(this.dataSource.initialPage - 1, { next: true });
+        }
 
         // Load the next page when the last nearby thumbnail (set by the "nearby" IntersectionObserver)
         // is the last thumbnail in the list.
         let lastThumb = thumbs[thumbs.length-1];
         if(lastThumb.dataset.nearby)
         {
-            let loadPage = parseInt(lastThumb.dataset.searchPage) + 1;
-            if(this.dataSource.canLoadPage(loadPage) && !this.dataSource.isPageFinished(loadPage))
+            let loadPage = this._findPageToLoad(parseInt(lastThumb.dataset.searchPage), { next: true });
+            if(loadPage != null)
                 return loadPage;
         }
 
@@ -538,8 +657,8 @@ export default class SearchView extends Widget
         let firstThumb = thumbs[0];
         if(firstThumb.dataset.nearby)
         {
-            let loadPage = parseInt(firstThumb.dataset.searchPage) - 1;
-            if(!this.dataSource.isPageFinished(loadPage))
+            let loadPage = this._findPageToLoad(parseInt(firstThumb.dataset.searchPage), { next: false });
+            if(loadPage != null)
                 return loadPage;
         }
 
@@ -613,6 +732,7 @@ export default class SearchView extends Widget
     dataSourceUpdated = () =>
     {
         this.refreshHeader();
+        this._refreshLoadStatus();
     }
 
     // Return all media IDs currently loaded in the data source, and the page
@@ -625,6 +745,7 @@ export default class SearchView extends Widget
             return { allMediaIds, mediaIdPages };
 
         let idList = this.dataSource.idList;
+        let isHidden = this.dataSource.getHiddenFilter();
         let minPage = idList.getLowestLoadedPage();
         let maxPage = idList.getHighestLoadedPage();
         for(let page = minPage; page <= maxPage; ++page)
@@ -634,6 +755,10 @@ export default class SearchView extends Widget
 
             for(let mediaId of mediaIdsOnPage)
             {
+                // Leave out works the user doesn't want to see.
+                if(isHidden?.(mediaId))
+                    continue;
+
                 // Add expanded manga pages.
                 let mediaIdsOnPage = this._getExpandedPages(mediaId);
                 if(mediaIdsOnPage != null)
@@ -657,6 +782,7 @@ export default class SearchView extends Widget
         if(allMediaIds.length != (new Set(allMediaIds)).size)
             throw Error("Duplicate media IDs");
 
+        this._pagesWithThumbs = new Set(Object.values(mediaIdPages));
         return { allMediaIds, mediaIdPages };
     }
 
@@ -977,6 +1103,8 @@ export default class SearchView extends Widget
                     <ppixiv-inline class=last-viewed-image-marker src="resources/last-viewed-image-marker.svg"></ppixiv-inline>
                 </div>
 
+                <div class=new-work hidden>New</div>
+
                 <div class=bottom-row>
                     <div class=bottom-left-icon>
                         <div class="heart button-bookmark public bookmarked" hidden>
@@ -1221,6 +1349,7 @@ export default class SearchView extends Widget
         link.style.borderBottomColor = `hsl(${illustId}deg 50% 50%)`;
 
         this.refreshBookmarkIcon(element);
+        this._refreshSeenThumb(element);
 
         // Set the label.  This is only actually shown in following views.
         let label = element.querySelector(".thumbnail-label");
@@ -1725,6 +1854,29 @@ export default class SearchView extends Widget
         }
     }
 
+    // Dim thumbnails for works the user has already viewed.
+    _refreshSeenThumb(element)
+    {
+        // The manga view shows pages from a single work.
+        let { type, id } = helpers.mediaId.parse(element.dataset.id);
+        let seen = type == "illust" && this.dataSource?.name != "manga" && ppixiv.seenWorks.has(id);
+        helpers.html.setClass(element, "seen", seen);
+
+        // Mark works posted since the last visit until the user views them.
+        let isNew = type == "illust" && !seen && !!this.dataSource?.isNewWork(id);
+        element.querySelector(".new-work").hidden = !isNew;
+    }
+
+    // Refresh thumbnails for a work, or all thumbnails if illustId is null.
+    _refreshSeen(illustId=null)
+    {
+        for(let element of this.getLoadedThumbs())
+        {
+            if(illustId == null || helpers.mediaId.parse(element.dataset.id).id == illustId)
+                this._refreshSeenThumb(element);
+        }
+    }
+
     // If the data source gives us a URL to use as a header image, update it.
     refreshHeader()
     {
@@ -1802,6 +1954,9 @@ export default class SearchView extends Widget
     {
         this._mediaIdExpandedCache = null;
         this.refreshImages({cause: "mutes-changed", purge: true});
+
+        // If this hides works, we may need more results.
+        this.loadDataSourcePage();
     }
 
     getLoadedThumbs()

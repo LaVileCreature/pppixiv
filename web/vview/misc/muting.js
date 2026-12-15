@@ -154,6 +154,38 @@ export default class Muting extends EventTarget
         return null;
     }
 
+    // Muted works are normally shown without their image.  They can also be left out of lists completely with
+    // the hide_muted_works setting, and AI works with hide_ai_works.
+    //
+    // Return a function that takes media info and returns true if it should be left out, or null if nothing is
+    // hidden.  If viewingUserId is set, we're viewing that user's works, so don't hide all of them.
+    getHiddenFilter({ viewingUserId=null }={})
+    {
+        let hideAi = ppixiv.settings.get("hide_ai_works");
+        let hideMuted = ppixiv.settings.get("hide_muted_works");
+        if(!hideAi && !hideMuted)
+            return null;
+
+        // This can be called for a lot of works, so only read the mute lists once.
+        let extraMutes = this.extraMutes;
+        let getExtraMutes = (muteType) => extraMutes.filter(({ type }) => type == muteType).map(({ value }) => value);
+        let mutedTags = new Set([...this._mutedTags, ...getExtraMutes("tag")]);
+        let mutedUserIds = new Set([...this._mutedUserIds, ...getExtraMutes("user")].map((userId) => userId.toString()));
+        mutedUserIds.delete(viewingUserId?.toString());
+
+        return (mediaInfo) =>
+        {
+            if(mediaInfo == null)
+                return false;
+            if(hideAi && mediaInfo.aiType == 2)
+                return true;
+            if(!hideMuted)
+                return false;
+            return mutedUserIds.has(mediaInfo.userId?.toString()) ||
+                (mediaInfo.tagList ?? []).some((tag) => mutedTags.has(tag.tag ?? tag));
+        };
+    }
+
     // Return true if the user is able to add to the Pixiv mute list.
     get _canAddPixivMutes()
     {

@@ -212,7 +212,7 @@ export default class EncodeMKV
         let totalDuration = 0;
         for(let frame = 0; frame < this.frames.length; ++frame)
         {
-            let { duration } = this.frames;
+            let { duration } = this.frames[frame];
             totalDuration += duration / 1000.0;
         }
 

@@ -1,5 +1,6 @@
 // Lookup and caching for user data.
 
+import LoadErrors from '/vview/misc/load-errors.js';
 import { helpers } from '/vview/misc/helpers.js';
 
 export default class UserCache extends EventTarget
@@ -16,7 +17,7 @@ export default class UserCache extends EventTarget
         this._userFollowTagsLoad = null;
         this._userProfile = { }
         this._userProfileLoads = { }
-        this._nonexistantUserIds = { };
+        this._loadErrors = new LoadErrors();
         this._userBoothUrls = { };
     }
 
@@ -47,7 +48,13 @@ export default class UserCache extends EventTarget
     
     getUserLoadError(userId)
     {
-        return this._nonexistantUserIds[userId];
+        return this._loadErrors.getMessage(`user:${userId}`);
+    }
+
+    // Allow loading users that failed to load again, if the user asked us to try again.
+    clearTemporaryErrors()
+    {
+        this._loadErrors.clearTemporary();
     }
 
     // The user request can either return a small subset of data (just the username,
@@ -89,7 +96,7 @@ export default class UserCache extends EventTarget
 
         // Stop if we know this user doesn't exist.
         let baseMediaId = `user:${userId}`;
-        if(baseMediaId in this._nonexistantUserIds)
+        if(this._loadErrors.has(baseMediaId))
             return null;
         
         // If we already have the user info for this illustration (and it's full data, if
@@ -111,7 +118,7 @@ export default class UserCache extends EventTarget
             return this._userInfoLoads[userId];
        
         this._userInfoLoads[userId] = this._loadUserInfo(userId);
-        this._userInfoLoads[userId].then(() => {
+        this._userInfoLoads[userId].catch(() => { }).then(() => {
             delete this._userInfoLoads[userId];
         });
 
@@ -130,7 +137,7 @@ export default class UserCache extends EventTarget
         {
             let message = result?.message || "Error loading user";
             console.log(`Error loading user ${userId}: ${message}`);
-            this._nonexistantUserIds[`user:${userId}`] = message;
+            this._loadErrors.set(`user:${userId}`, message, { status: result?.status });
             return null;
         }
 
@@ -155,6 +162,7 @@ export default class UserCache extends EventTarget
 
         let userId = userData.userId;
         // console.log("Got user", userId);
+        this._loadErrors.clear(`user:${userId}`);
 
         // Store the user data.
         if(this._userData[userId] == null)
@@ -232,7 +240,7 @@ export default class UserCache extends EventTarget
 
         // Stop if we know this user doesn't exist.
         let baseMediaId = `user:${userId}`;
-        if(baseMediaId in this._nonexistantUserIds)
+        if(this._loadErrors.has(baseMediaId))
             return null;
 
         // If there's already a load in progress, just return it.
@@ -240,7 +248,7 @@ export default class UserCache extends EventTarget
             return this._userProfileLoads[userId];
        
         this._userProfileLoads[userId] = this._loadUserProfile(userId);
-        this._userProfileLoads[userId].then(() => {
+        this._userProfileLoads[userId].catch(() => { }).then(() => {
             delete this._userProfileLoads[userId];
         });
 
@@ -264,7 +272,7 @@ export default class UserCache extends EventTarget
         {
             let message = result?.message || "Error loading user";
             console.log(`Error loading user ${userId}: ${message}`);
-            this._nonexistantUserIds[`user:${userId}`] = message;
+            this._loadErrors.set(`user:${userId}`, message, { status: result?.status });
             return null;
         }
 
@@ -281,7 +289,11 @@ export default class UserCache extends EventTarget
             return this._userBoothUrls[userId];
 
         let promise = this._loadUserBoothUrl(userId);
-        promise.then((url) => this._userBoothUrls[userId] = url);
+        promise.then((url) => {
+            // This is undefined if something didn't load, so we'll try again next time.
+            if(url !== undefined)
+                this._userBoothUrls[userId] = url;
+        });
         return promise;
     }
 
@@ -289,6 +301,8 @@ export default class UserCache extends EventTarget
     {
         // Check if the user's profile says he has a Booth account first.
         let userProfile = await ppixiv.userCache.getUserProfile(userId);
+        if(userProfile == null)
+            return undefined;
         if(!userProfile.body?.externalSiteWorksStatus?.booth)
             return null;
 
@@ -301,7 +315,7 @@ export default class UserCache extends EventTarget
         });
 
         if(boothInfo.error)
-            return null;
+            return boothInfo.status == 404? null:undefined;
 
         return boothInfo.body.url;
     }
@@ -318,7 +332,7 @@ export default class UserCache extends EventTarget
         // isn't great, since it means we have to make an extra API call first to see if we're
         // following to avoid spamming request errors.
         let userData = await this.getUserInfo(userId);
-        if(!userData.isFollowed)
+        if(!userData?.isFollowed)
         {
             delete this._userFollowInfo[userId];
             return null;

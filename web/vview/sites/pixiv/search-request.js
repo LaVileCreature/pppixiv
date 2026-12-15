@@ -1,0 +1,92 @@
+// Helpers for Pixiv's search API.
+import { hasExcludedTags, splitExcludedTags } from '/vview/misc/search-tags.js';
+
+// Return the API URL and arguments to request a page of search results using the filters in a search
+// page's URL.  apiArgs overrides API parameters.  If a parameter is null, it's removed.
+//
+// excludedTags is a list of tags that Pixiv won't exclude for us.  Pass it to getSearchResults.
+export function getSearchRequest(searchUrl, { tags, page, apiArgs={} })
+{
+    let args = { };
+    searchUrl.searchParams.forEach((value, key) => { args[key] = value; });
+
+    args.p = page;
+
+    // "artworks" and "illustrations" are different on the search page: "artworks" uses "/tag/TAG/artworks",
+    // and "illustrations" is "/tag/TAG/illustrations?type=illust_and_ugoira".
+    let searchType = searchUrl.searchParams.get("type");
+    let apiSearchType = null;
+
+    if(searchType == "artwork")
+    {
+        // "artwork" doesn't use the type field.
+        apiSearchType = "artworks";
+    }
+    else if(searchType == "illust_ugoira")
+    {
+        apiSearchType = "illustrations";
+        args.type = "illust_and_ugoira";
+    }
+    else if(searchType == "manga")
+    {
+        apiSearchType = "manga";
+        args.type = "manga";
+    }
+    else if(searchType == "ugoira")
+    {
+        apiSearchType = "illustrations";
+        args.type = "ugoira";
+    }
+    else
+        console.error("Invalid search type:", searchType);
+
+    let searchMode = searchUrl.searchParams.get("s_mode");
+    if(searchMode == "tag")
+        args.s_mode = "s_tag";
+    else if(searchMode == "tag_full")
+        args.s_mode = "s_tag_full";
+    else if(searchMode == "tc")
+        args.s_mode = "s_tc";
+    else if(searchMode == "tag_tc")
+        args.s_mode = "s_tag_tc";
+    else
+    {
+        console.error("Invalid search mode:", searchMode);
+        args.s_mode = "s_tag";
+    }
+
+    for(let [key, value] of Object.entries(apiArgs))
+    {
+        if(value == null)
+            delete args[key];
+        else
+            args[key] = value;
+    }
+
+    // Excluded tags don't work in exact tag searches.
+    let excludedTags = [];
+    if(args.s_mode == "s_tag_full")
+    {
+        let split = splitExcludedTags(tags);
+        if(split.tags != "")
+        {
+            ({ tags, excludedTags } = split);
+            args.q = tags;
+        }
+    }
+
+    let url = "/ajax/search/" + apiSearchType + "/" + encodeURIComponent(tags);
+    return { url, args, excludedTags };
+}
+
+// Return the works in a search response, and the number of pages in the search.
+//
+// /ajax/search/illustrations returns results in body.illust.
+// /ajax/search/artworks returns results in body.illustManga.
+// /ajax/search/manga returns results in body.manga.
+export function getSearchResults({ body }, { excludedTags=[] }={})
+{
+    let { data, lastPage } = body.illust || body.illustManga || body.manga;
+    data = data.filter(({ tags }) => !hasExcludedTags(tags ?? [], excludedTags));
+    return { data, lastPage };
+}

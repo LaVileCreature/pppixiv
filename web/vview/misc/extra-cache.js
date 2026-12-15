@@ -55,12 +55,15 @@ export default class ExtraCache
         let [illustId] = helpers.mediaId.toIllustIdAndPage(mediaId);
         let bookmarkPage = await helpers.pixivRequest.fetchDocument("/bookmark_add.php?type=illust&illust_id=" + illustId);
         
-        let tags = bookmarkPage.querySelector(".bookmark-detail-unit form input[name='tag']").value;
+        let tags = bookmarkPage?.querySelector(".bookmark-detail-unit form input[name='tag']")?.value;
+        if(tags == null)
+            throw new Error("Couldn't load bookmark tags");
+
         tags = tags.split(" ");
         tags = tags.filter((value) => { return value != ""; });
 
         this._bookmarkedImageTags[mediaId] = tags;
-        return this._bookmarkedImageTags[mediaId]; 
+        return [...tags];
     }
 
     // Return bookmark tags if they're already loaded, otherwise return null.

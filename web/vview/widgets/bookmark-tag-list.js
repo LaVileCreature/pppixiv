@@ -3,6 +3,7 @@ import Actions from '/vview/misc/actions.js';
 import RecentBookmarkTags from '/vview/misc/recent-bookmark-tags.js';
 import { IllustWidget } from '/vview/widgets/illust-widgets.js';
 import { DropdownBoxOpener } from '/vview/widgets/dropdown.js';
+import { mergeSelectedTags } from '/vview/misc/bookmark-tag-changes.js';
 import { helpers } from '/vview/misc/helpers.js';
 
 // Widget for editing bookmark tags.
@@ -20,10 +21,14 @@ export class BookmarkTagListWidget extends IllustWidget
         `});
 
         this.displayingMediaId = null;
+
+        // The tags that were on the bookmark when we last refreshed.
+        this._savedTags = [];
+
         this.root.addEventListener("click", this._clickedBookmarkTag, true);
         this.deactivated = false;
 
-        ppixiv.settings.addEventListener("recent-bookmark-tags", this.refresh.bind(this));
+        ppixiv.settings.addEventListener("recent-bookmark-tags", this.refresh.bind(this), this._signal);
     }
 
     // Deactivate this widget.  We won't refresh or make any bookmark changes after being
@@ -43,9 +48,13 @@ export class BookmarkTagListWidget extends IllustWidget
         super.shutdown();
     }
 
-    // Return an array of tags selected in the tag dropdown.
+    // Return an array of tags selected in the tag dropdown.  If the tags for the current image haven't
+    // been loaded yet, return null.
     get selectedTags()
     {
+        if(this.displayingMediaId == null || this.displayingMediaId != this._mediaId)
+            return null;
+
         let tagList = [];
         let bookmarkTags = this.root;
         for(let entry of bookmarkTags.querySelectorAll(".popup-bookmark-tag-entry"))
@@ -117,10 +126,6 @@ export class BookmarkTagListWidget extends IllustWidget
         if(!this.visible)
             mediaId = null;
 
-        // If we're refreshing the same illust that's already refreshed, store which tags were selected
-        // before we clear the list.
-        let oldSelectedTags = this.displayingMediaId == mediaId? this.selectedTags:[];
-
         let bookmarkTags = this.root.querySelector(".tag-list");
 
         // Make sure we don't show tags from a previous image.
@@ -145,7 +150,27 @@ export class BookmarkTagListWidget extends IllustWidget
 
         // If the tag list is open, populate bookmark details to get bookmark tags.
         // If the image isn't bookmarked this won't do anything.
-        let activeTags = await ppixiv.extraCache.loadBookmarkDetails(mediaId);
+        let savedTags;
+        try {
+            savedTags = await ppixiv.extraCache.loadBookmarkDetails(mediaId);
+        } catch(e) {
+            console.error(`Couldn't load bookmark tags for ${mediaId}:`, e);
+            let loadingEntry = bookmarkTags.querySelector(".loading");
+            if(loadingEntry && mediaId == this._mediaId)
+                loadingEntry.innerText = e.message;
+            return;
+        }
+
+        // Stop if the image changed or we were closed while we were loading.
+        if(mediaId != this._mediaId || !this.visible)
+            return;
+
+        // If we're refreshing the same illust that's already refreshed, keep any changes the user made
+        // that aren't saved yet.
+        let oldSelectedTags = this.selectedTags;
+        let activeTags = oldSelectedTags == null? savedTags:
+            mergeSelectedTags({ savedTags, previousTags: this._savedTags, selectedTags: oldSelectedTags });
+        this._savedTags = savedTags;
 
         // Remember which illustration's bookmark tags are actually loaded.
         this.displayingMediaId = mediaId;
@@ -154,15 +179,6 @@ export class BookmarkTagListWidget extends IllustWidget
         // and to remove the loading entry.
         this._clearTagList();
         
-        // If we're refreshing the list while it's open, make sure that any tags the user
-        // selected are still in the list, even if they were removed by the refresh.  Put
-        // them in activeTags, so they'll be marked as active.
-        for(let tag of oldSelectedTags)
-        {
-            if(activeTags.indexOf(tag) == -1)
-                activeTags.push(tag);
-        }
-
         let shownTags = [];
 
         let recentBookmarkTags = [...RecentBookmarkTags.getRecentBookmarkTags()]; // copy
@@ -200,7 +216,12 @@ export class BookmarkTagListWidget extends IllustWidget
             icon: helpers.createIcon("add", { asElement: true }),
             classes: ["add-button"],
         });
-        addButton.addEventListener("click", () => Actions.addNewBookmarkTag(this._mediaId));
+        addButton.addEventListener("click", () => {
+            let mediaId = this._mediaId;
+            Actions.addNewBookmarkTag(mediaId, {
+                getSelectedTags: () => this._mediaId == mediaId && !this.deactivated? this.selectedTags:null,
+            });
+        });
 
         for(let tag of shownTags)
         {
@@ -222,6 +243,9 @@ export class BookmarkTagListWidget extends IllustWidget
 
         syncButton.addEventListener("click", async (e) => {
             let bookmarkTags = await Actions.loadRecentBookmarkTags();
+            if(bookmarkTags == null)
+                return;
+
             RecentBookmarkTags.setRecentBookmarkTags(bookmarkTags);
             this.refreshInternal({mediaId: this.mediaId});
         });
@@ -236,12 +260,10 @@ export class BookmarkTagListWidget extends IllustWidget
         // Store the ID and tag list we're saving, since they can change when we await.
         let mediaId = this._mediaId;
         let newTags = this.selectedTags;
-        if(mediaId == null)
-            return;
 
         // Only save tags if we're refreshed to the current illust ID, to make sure we don't save
         // incorrectly if we're currently waiting for the async refresh.
-        if(mediaId != this.displayingMediaId)
+        if(mediaId == null || newTags == null)
             return;
 
         // Get the tags currently on the bookmark to compare.
@@ -259,7 +281,7 @@ export class BookmarkTagListWidget extends IllustWidget
         
         // Save the tags.  If the image wasn't bookmarked, this will create a public bookmark.
         console.log(`Tag list closing and tags have changed: "${oldTags.join(",")}" -> "${newTags.join(",")}"`);
-        await Actions.bookmarkAdd(this._mediaId, {
+        await Actions.bookmarkAdd(mediaId, {
             tags: newTags,
         });
     }

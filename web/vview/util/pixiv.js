@@ -1,3 +1,5 @@
+import { resolvePixivLink } from '/vview/util/web-url.js';
+
 // Return true if the given illust_data.tags contains the pixel art (ドット絵) tag.
 export function tagsContainDot(tagList)
 {
@@ -102,20 +104,11 @@ export function splitSearchTags(search)
 }
 
 // Find the real link inside Pixiv's silly jump.php links.
+//
+// Return null if this isn't a valid web link.
 export function fixPixivLink(link)
 {
-    // These can either be /jump.php?url or /jump.php?url=url.
-    let url = new URL(link);
-    if(url.pathname != "/jump.php")
-        return link;
-    if(url.searchParams.has("url"))
-        return url.searchParams.get("url");
-    else
-    {
-        let target = url.search.substr(1); // remove "?"
-        target = decodeURIComponent(target);
-        return target;
-    }
+    return resolvePixivLink(link, ppixiv.plocation);
 }
 
 export function fixPixivLinks(root)
@@ -134,8 +127,14 @@ export function fixPixivLinks(root)
         }
     }
 
-    for(let a of root.querySelectorAll("A[href*='jump.php']"))
-        a.href = fixPixivLink(a.href);
+    for(let a of root.querySelectorAll("A[href]"))
+    {
+        let url = fixPixivLink(a.href);
+        if(url == null)
+            a.removeAttribute("href");
+        else if(url != a.href)
+            a.href = url;
+    }
 }
 
 // Find all links to Pixiv pages, and set a #ppixiv anchor.
@@ -144,7 +143,7 @@ export function fixPixivLinks(root)
 // internally without a page navigation.
 export function makePixivLinksInternal(root)
 {
-    for(let a of root.querySelectorAll("A"))
+    for(let a of root.querySelectorAll("A[href]"))
     {
         let url = new URL(a.href, ppixiv.plocation);
         if(url.hostname != "pixiv.net" && url.hostname != "www.pixiv.net" || url.hash != "")

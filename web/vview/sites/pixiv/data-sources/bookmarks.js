@@ -43,7 +43,7 @@ export class DataSource_BookmarksBase extends DataSource
 
             this.userInfo = userInfo;
             this.callUpdateListeners();
-        });
+        }).catch((e) => console.error("Couldn't load user info:", e));
 
         return await this.continueLoadingPageInternal(page);
     };
@@ -83,6 +83,13 @@ export class DataSource_BookmarksBase extends DataSource
         // Fetch bookmark tags.  We can do this in parallel with everything else.
         let url = "/ajax/user/" + this.viewingUserId + "/illusts/bookmark/tags";
         let result = await helpers.pixivRequest.get(url, {});
+        if(result.error)
+        {
+            // Try again when we load another page.
+            console.error("Couldn't load bookmark tags:", result.message);
+            this.fetchedBookmarkTagCounts = false;
+            return;
+        }
 
         // Cache this if we're viewing our own bookmarks, so we can display them while
         // navigating bookmarks.  We'll still refresh it as each page loads.
@@ -139,7 +146,7 @@ export class DataSource_BookmarksBase extends DataSource
         // Sort tags by count, so we can trim just the most used tags.  Use the count for the
         // display mode we're in.
         let allTags = Object.keys(tags);
-        allTags.sort((lhs, rhs) => tags[lhs].count - tags[rhs].count);
+        allTags.sort((lhs, rhs) => tags[rhs] - tags[lhs]);
 
         if(!this.viewingOwnBookmarks())
         {
@@ -191,7 +198,7 @@ export class DataSource_BookmarksBase extends DataSource
     {
         let data = this.getBookmarkQueryParams(page, rest);
         let url = `/ajax/user/${this.viewingUserId}/illusts/bookmarks`;
-        let result = await helpers.pixivRequest.get(url, data);
+        let result = await helpers.pixivRequest.getOrThrow(url, data);
 
         if(this.viewingOwnBookmarks())
         {
@@ -366,8 +373,11 @@ export class Bookmarks extends DataSource_BookmarksBase
                 helpers.other.shuffleArray(this.shuffledPages);
             }
 
-            if(page < this.shuffledPages.length)
-                pageToLoad = this.shuffledPages[page];
+            // Stop if we've loaded everything.
+            if(page > this.shuffledPages.length)
+                return { mediaIds: [] };
+
+            pageToLoad = this.shuffledPages[page-1];
         }
 
         let result = await this.requestBookmarks(pageToLoad, null);
@@ -435,7 +445,9 @@ export class BookmarksMerged extends DataSource_BookmarksBase
         // Combine the two totals.
         this.totalBookmarks = this.bookmarkTotals[0] + this.bookmarkTotals[1];
 
-        return { mediaIds };
+        // If we don't have any results because they were all deleted, we're not at the end.
+        let atEnd = this.maxPagePerType.every((maxPage) => maxPage != -1 && page >= maxPage);
+        return { mediaIds, allowEmpty: !atEnd };
     }
 
     async requestBookmarkType(page, rest)
