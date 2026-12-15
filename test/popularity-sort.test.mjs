@@ -211,7 +211,7 @@ test("an empty page in the middle of a tier is retried", async() => {
     assert(site.requests.filter((request) => request.startsWith("1000/")).length <= 6);
 });
 
-test("the first block is kept small unless counts are cached", async() => {
+test("blocks are kept small unless counts are cached", async() => {
     let searches = { 1000: range(1, 25, (i) => 1000 + i), 500: range(101, 100, (i) => 500 + i), 100: range(301, 10, () => 100) };
     let blocks = await readAll(makeSite(searches).sort);
     assert.deepEqual(blocks.map((block) => block.length), [25, 100, 10]);
@@ -219,6 +219,17 @@ test("the first block is kept small unless counts are cached", async() => {
 
     let cached = await readAll(makeSite(searches, { countUncached: async() => 0 }).sort);
     assert.deepEqual(cached.map((block) => block.length), [125, 10]);
+});
+
+test("blocks aren't split if they'd only have a few works", async() => {
+    // This is the size of 東方Project's top tiers.
+    let searches = {
+        1000: range(1, 4, () => 1000),
+        500: range(101, 46, () => 500),
+        100: range(201, 130, () => 100),
+    };
+    let blocks = await readAll(makeSite(searches).sort);
+    assert.deepEqual(blocks.map((block) => block.length), [50, 130]);
 });
 
 test("minimum bookmarks", async() => {

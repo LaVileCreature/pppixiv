@@ -32,9 +32,10 @@ export const popularitySortDefaults = Object.freeze({
     minBlockItems: 48,
     maxBlockSearchPages: 6,
 
-    // Don't add another tier to the first block if we'd have to look up more than this many
-    // bookmark counts, so there's something to see quickly.
-    firstBlockMaxCounts: 40,
+    // If a block has at least minFastBlockItems, don't add another tier to it if we'd have to look
+    // up more than maxBlockCounts bookmark counts, so there's something to see quickly.
+    minFastBlockItems: 12,
+    maxBlockCounts: 40,
 
     // Don't look up bookmark counts for tiers below this.
     exactMinTier: 0,
@@ -152,9 +153,8 @@ export default class PopularitySort
         // The next page to load, and the number of pages in that source if we know it.
         this._position = { sourceIdx: 0, page: 1, lastPage: null };
 
-        // True if we've found any works in tiers, and if we've returned any blocks.
+        // True if we've found any works in tiers.
         this._foundTiers = false;
-        this._returnedBlock = false;
 
         // True if we've checked the size of the search.  See _checkSearchSize.
         this._checkedSearchSize = false;
@@ -207,10 +207,7 @@ export default class PopularitySort
 
             // If everything in the block was a duplicate or hidden, keep going.
             if(works.length > 0)
-            {
-                this._returnedBlock = true;
                 return works;
-            }
         }
 
         this._onStatus({ type: "gave-up" });
@@ -267,7 +264,7 @@ export default class PopularitySort
             if(!this._foundTiers && page == 1)
                 this._probeTiers(sourceIdx, { signal });
 
-            if(await this._wouldDelayFirstBlock(source, works, { signal }))
+            if(await this._wouldDelayBlock(source, works, { signal }))
                 break;
 
             let endPage = null;
@@ -339,11 +336,11 @@ export default class PopularitySort
         };
     }
 
-    // Return true if adding source to the first block would take too long.  It's better to show
-    // something quickly, and put the next tier in its own block.
-    async _wouldDelayFirstBlock(source, works, { signal })
+    // Return true if adding source to a block would take too long.  It's better to show something
+    // quickly, and put the next tier in its own block.
+    async _wouldDelayBlock(source, works, { signal })
     {
-        if(this._returnedBlock || works.size == 0 || !this._isSorted(source))
+        if(works.size < this._config.minFastBlockItems || !this._isSorted(source))
             return false;
 
         let { works: newWorks } = await this._getPage({ tier: source.tier, page: 1, signal });
@@ -351,7 +348,7 @@ export default class PopularitySort
         if(newWorks.length == 0)
             return false;
 
-        return await this._countUncached([...works.values(), ...newWorks]) > this._config.firstBlockMaxCounts;
+        return await this._countUncached([...works.values(), ...newWorks]) > this._config.maxBlockCounts;
     }
 
     async _sortBlock({ works, sources }, { signal })

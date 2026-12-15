@@ -8,8 +8,8 @@ The Sort menu in tag searches has two extra entries:
 
 Results are loaded in blocks of a few search pages. Each block is sorted exactly by bookmark count,
 but blocks aren't sorted against each other, so a work that has outgrown its tag can appear at the top
-of a later block. Works nobody has tagged only appear at the end, if they're recent enough. The first
-block is kept small so it loads quickly, unless the bookmark counts are already cached.
+of a later block. Works nobody has tagged only appear at the end, if they're recent enough. Blocks
+are kept small so they load quickly, unless the bookmark counts are already cached.
 
 Small searches are treated differently. Up to 2 pages (120 works), everything is sorted in one block.
 Up to 10 pages, the regular search at the end covers every work instead of only the newest 300.
