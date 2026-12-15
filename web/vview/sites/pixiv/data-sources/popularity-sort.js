@@ -40,7 +40,9 @@ export const popularitySortDefaults = Object.freeze({
     // Don't look up bookmark counts for tiers below this.
     exactMinTier: 0,
 
-    // The maximum number of pages of the regular search to look at after the tiers.
+    // The block size, and the maximum number of pages of the regular search to look at after the
+    // tiers.  We usually don't have any bookmark counts for these, so larger blocks are slow.
+    tailBlockPages: 2,
     tailMaxPages: 5,
 
     // If the whole search has this many pages or less, load all of it in the tail.
@@ -125,7 +127,7 @@ export default class PopularitySort
         this._onStatus = onStatus;
         this._mode = mode;
 
-        let { tiers, minBookmarks, blockPages, fullTierMaxPages, tailMaxPages, crawlFirstBlockPages, crawlBlockPages, crawlMaxPages } = this._config;
+        let { tiers, minBookmarks, blockPages, fullTierMaxPages, tailBlockPages, tailMaxPages, crawlFirstBlockPages, crawlBlockPages, crawlMaxPages } = this._config;
 
         // The list of searches to load, in order.
         this._sources = [];
@@ -148,7 +150,7 @@ export default class PopularitySort
             });
         }
         else if(tailMaxPages > 0)
-            this._sources.push({ tier: null, blockPages: tailMaxPages, fullMaxPages: tailMaxPages, maxPages: tailMaxPages });
+            this._sources.push({ tier: null, blockPages: tailBlockPages, fullMaxPages: tailBlockPages, maxPages: tailMaxPages });
 
         // The next page to load, and the number of pages in that source if we know it.
         this._position = { sourceIdx: 0, page: 1, lastPage: null };

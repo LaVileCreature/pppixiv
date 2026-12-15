@@ -14,6 +14,9 @@ are kept small so they load quickly, unless the bookmark counts are already cach
 Small searches are treated differently. Up to 2 pages (120 works), everything is sorted in one block.
 Up to 10 pages, the regular search at the end covers every work instead of only the newest 300.
 
+The regular search at the end is split into blocks of 2 pages, newest works first. A popular work that
+nobody tagged can appear a block or two later than it would if they were all sorted together.
+
 All other search filters apply as usual. Title/caption searches can't use the tags, so they only sort
 recent works. Two filters work without Premium in these modes:
 

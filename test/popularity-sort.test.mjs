@@ -295,3 +295,17 @@ test("searching stops if everything is hidden", async() => {
     assert(site.requests.length < 30, `${site.requests.length} requests`);
     assert.equal(site.statuses.filter(({ type }) => type == "gave-up").length, 1);
 });
+
+test("the tail is split into small blocks", async() => {
+    // This is based on a search with 354 works, where 17 are tagged.
+    let site = makeSite({ 1000: range(1, 17, (i) => 1000 + i), plain: range(1, 354, (i) => (i * 37) % 900) });
+    let blocks = await readAll(site.sort);
+    assert.deepEqual(blocks.map((block) => block.length), [17, 103, 120, 60]);
+    blocks.forEach(assertSorted);
+
+    // If it's short, the whole search is loaded.
+    site = makeSite({ 1000: range(1, 17, (i) => 1000 + i), plain: range(1, 354, (i) => (i * 37) % 900) }, { config: { smallMaxPages: 10 } });
+    blocks = await readAll(site.sort);
+    assert.deepEqual(blocks.map((block) => block.length), [17, 103, 120, 114]);
+    assert.equal(new Set(blocks.flatMap(ids)).size, 354);
+});
