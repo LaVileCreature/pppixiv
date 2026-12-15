@@ -14,6 +14,9 @@ It's based on ppixiv r258.
 - **# Bookmarks** and **Hide bookmarked:** filters that work without Premium in these two sorts.
 - Expanding manga posts no longer reloads the search results.
 - Leaving a search that's still loading stops its requests.
+- Faster on slow connections: artist avatars no longer delay thumbnails, and images show Pixiv's 1200px
+  version while the original loads. Only nearby manga pages are preloaded by default, which can be
+  changed in the settings.
 
 The sorts are in the search page's Sort menu. See [docs/popsort.md](docs/popsort.md) for how they work
 and what they can miss.

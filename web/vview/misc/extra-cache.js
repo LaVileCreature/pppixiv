@@ -176,6 +176,12 @@ export default class ExtraCache
         return promise;
     }
 
+    // Store an aspect ratio that's known from somewhere else.
+    setMediaAspectRatio(mediaId, aspectRatio)
+    {
+        this._mediaIdAspectRatio[mediaId] = aspectRatio;
+    }
+
     getMediaAspectRatioSync(mediaId)
     {
         return this._mediaIdAspectRatio[mediaId];

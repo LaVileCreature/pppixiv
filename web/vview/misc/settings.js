@@ -43,7 +43,7 @@ export default class Settings extends EventTarget
         this.configure("extraMutes", { defaultValue: [] });
         this.configure("slideshow_skips_manga", { defaultValue: false });
         this.configure("pixiv_cdn", { defaultValue: "pixiv" }); // see helpers.pixiv.pixivImageHosts
-        this.configure("preload_manga", { defaultValue: ppixiv.mobile? "thumbnails":"full" });
+        this.configure("preload_manga", { defaultValue: ppixiv.mobile? "thumbnails":"partial" });
         this.configure("manga_page_indicator", { defaultValue: false });
         this.configure("collapse_autocomplete", { defaultValue: true });
         this.configure("show_ai_icon", { defaultValue: true });

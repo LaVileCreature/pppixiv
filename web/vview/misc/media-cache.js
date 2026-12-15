@@ -662,14 +662,16 @@ export default class MediaCache extends EventTarget
         return result;
     }
 
-    // Cache the URL to a user's avatar and preload it.
+    // Cache the URL to a user's avatar.
+    //
+    // Don't preload the image.  Search results have a different avatar for almost every work, and
+    // loading them all delays thumbnails by several seconds on slow connections.
     cacheProfilePictureUrl(userId, url)
     {
         if(this.userProfileUrls[userId] == url)
             return;
 
         this.userProfileUrls[userId] = url;
-        helpers.other.preloadImages([url]);
     }
 
     // Return the extra info for an image, given its image info.

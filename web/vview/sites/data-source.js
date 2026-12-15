@@ -76,6 +76,37 @@ export default class DataSource extends EventTarget
     // time to load can override this to stop early.
     interruptLoading() { }
 
+    // This is called if the user refreshes the search.  Data sources that remember responses from the
+    // server should forget them.
+    clearCachedRequests() { }
+
+    // If this isn't 0, start loading the next page when the user is viewing images and is this close to the
+    // end of the results.  This is for data sources that take a long time to load.
+    get preloadDistance() { return 0; }
+
+    // The user is viewing mediaId and moving forwards.  Load the next page early if needed.
+    preloadNextPage(mediaId)
+    {
+        if(this.preloadDistance == 0)
+            return;
+
+        let { page, idx } = this.idList.getPageForMediaId(mediaId);
+        if(page == null)
+            return;
+
+        // Count the results after this one.
+        let remaining = -idx - 1;
+        for(let [otherPage, mediaIds] of this.idList.mediaIdsByPage)
+        {
+            if(otherPage >= page)
+                remaining += mediaIds.length;
+        }
+
+        let nextPage = this.idList.getHighestLoadedPage() + 1;
+        if(remaining < this.preloadDistance && this.canLoadPage(nextPage) && !this.isPageLoadedOrLoading(nextPage))
+            this.loadPage(nextPage, { cause: "nearing the end" });
+    }
+
     // Return the URL to use to return to this search.  For most data sources, this is the URL
     // it was initialized with.
     get searchUrl() { return this.url; }
@@ -112,6 +143,12 @@ export default class DataSource extends EventTarget
         if(this.loadedPages[page] || this.loadingPages[page])
             return true;
         return false;
+    }
+
+    // Return true if we've finished loading the given page, even if there was nothing on it.
+    isPageFinished(page)
+    {
+        return this.idList.isPageLoaded(page) || this.loadedPages[page] != null;
     }
 
     // Return true if any page is currently loading.

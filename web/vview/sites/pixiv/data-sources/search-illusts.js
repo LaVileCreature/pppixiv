@@ -35,6 +35,7 @@ import { TagSearchBoxWidget } from '/vview/widgets/tag-search-dropdown.js';
 import { DropdownMenuOpener } from '/vview/widgets/dropdown.js';
 import KeyStorage from '/vview/misc/key-storage.js';
 import BookmarkCounts from '/vview/misc/bookmark-counts.js';
+import RequestCache from '/vview/misc/request-cache.js';
 import PopularitySort, { getTierSearch, getTiersUnsupportedReason } from '/vview/sites/pixiv/data-sources/popularity-sort.js';
 import { helpers } from '/vview/misc/helpers.js';
 
@@ -62,6 +63,10 @@ function getBookmarkCounts()
     });
     return _bookmarkCounts;
 }
+
+// Recent search pages that were loaded by our popularity sort.  Each combination of filters is a separate
+// data source, but they mostly use the same search pages.
+let _popularitySearchCache = new RequestCache({ isValid: (result) => !result.error });
 
 export default class DataSource_Search extends DataSource
 {
@@ -139,6 +144,14 @@ export default class DataSource_Search extends DataSource
         this._popularityAbort = new AbortController();
     }
 
+    clearCachedRequests()
+    {
+        _popularitySearchCache.clear();
+    }
+
+    // Each page of our popularity sort can take several seconds to load.
+    get preloadDistance() { return this._popularityMode != null? 15:0; }
+
     loadPage(page, options)
     {
         let result = super.loadPage(page, options);
@@ -209,7 +222,8 @@ export default class DataSource_Search extends DataSource
         if(this._popularityMode != null)
             return await this._loadPopularityPage(page);
 
-        let result = await this._requestSearchPage({ tags, page });
+        let { url, args } = this._getSearchRequest({ tags, page });
+        let result = await helpers.pixivRequest.get(url, args);
         let illusts = this._handleSearchResult(result);
 
         // Populate thumbnail data with this data.
@@ -217,9 +231,9 @@ export default class DataSource_Search extends DataSource
         return { mediaIds };
     }
 
-    // Request a page of search results using the filters in our URL.  apiArgs overrides API
-    // parameters.  If a parameter is null, it's removed.
-    async _requestSearchPage({ tags, page, apiArgs={}, signal })
+    // Return the API URL and arguments to request a page of search results using the filters in our
+    // URL.  apiArgs overrides API parameters.  If a parameter is null, it's removed.
+    _getSearchRequest({ tags, page, apiArgs={} })
     {
         let args = { };
         this.url.searchParams.forEach((value, key) => { args[key] = value; });
@@ -278,7 +292,7 @@ export default class DataSource_Search extends DataSource
         }
 
         let url = "/ajax/search/" + apiSearchType + "/" + encodeURIComponent(tags);
-        return await helpers.pixivRequest.get(url, args, { signal });
+        return { url, args };
     }
 
     // Store tag info from a search result, and return its list of works.
@@ -334,6 +348,7 @@ export default class DataSource_Search extends DataSource
                 fetchPage: (args) => this._fetchPopularityPage(args),
                 getCounts: (works, options) => getBookmarkCounts().getMany(works, options),
                 countUncached: (works) => getBookmarkCounts().countUncached(works),
+                onBlockGathered: (works) => this._preloadPopularityThumbnails(works),
                 onStatus: (status) => this._showPopularityStatus(status),
             });
 
@@ -383,15 +398,22 @@ export default class DataSource_Search extends DataSource
         if(tier != null)
             tags = getTierSearch(tags, tier);
 
-        let result = null;
+        let { url, args } = this._getSearchRequest({
+            tags, page,
+
+            // Remove filters that only work with Premium.  We handle the bookmark count ourself.
+            apiArgs: { q: tags, order: "date_d", blt: null, bgt: null },
+        });
+
+        // The order of arguments depends on which filters were changed first.
+        let cacheKey = JSON.stringify([url, Object.entries(args).sort()]);
+
+        let result = null, cached = false;
         for(let retry of [false, true])
         {
-            result = await this._requestSearchPage({
-                tags, page, signal,
-
-                // Remove filters that only work with Premium.  We handle the bookmark count ourself.
-                apiArgs: { q: tags, order: "date_d", blt: null, bgt: null },
-            });
+            ({ response: result, cached } = await _popularitySearchCache.get(cacheKey, ({ signal }) => {
+                return helpers.pixivRequest.get(url, args, { signal });
+            }, { signal, reload: retryingPage }));
             signal.throwIfAborted();
 
             if(!result.error)
@@ -415,8 +437,8 @@ export default class DataSource_Search extends DataSource
         let illusts = this._handleSearchResult(result, { storeRelatedTags: tier == null });
         let { lastPage } = result.body.illust || result.body.illustManga || result.body.manga;
         return {
-            works: await this._registerPopularityWorks(illusts),
-            popularWorks: await this._registerPopularityWorks(popular),
+            works: await this._registerPopularityWorks(illusts, { cached }),
+            popularWorks: await this._registerPopularityWorks(popular, { cached }),
             lastPage,
         };
     }
@@ -436,9 +458,23 @@ export default class DataSource_Search extends DataSource
         return false;
     }
 
-    async _registerPopularityWorks(illusts)
+    // Register works from a search page.  If cached is true, this is an older response.
+    async _registerPopularityWorks(illusts, { cached })
     {
         illusts = illusts.filter((illust) => !illust.isAdContainer);
+
+        // The user may have changed bookmarks since we got this response.  Use what we know now, so we
+        // don't overwrite it with old data.
+        if(cached)
+        {
+            for(let illust of illusts)
+            {
+                let mediaInfo = ppixiv.mediaCache.getMediaInfoSync(helpers.mediaId.fromIllustId(illust.id), { full: false });
+                if(mediaInfo != null)
+                    illust.bookmarkData = mediaInfo.bookmarkData? { ...mediaInfo.bookmarkData }:null;
+            }
+        }
+
         let works = illusts.map(({ id, createDate, tags, userId, bookmarkData }) => ({
             illustId: id,
             mediaId: helpers.mediaId.fromIllustId(id),
@@ -451,6 +487,29 @@ export default class DataSource_Search extends DataSource
 
         await ppixiv.mediaCache.addMediaInfosPartial(illusts, "normal");
         return works;
+    }
+
+    // Start loading thumbnails for a block while we're looking up its bookmark counts, so they're ready
+    // when it's displayed.
+    _preloadPopularityThumbnails(works)
+    {
+        // If the user is viewing an image, don't slow it down.
+        if(!this.active || ppixiv.app.getDisplayedScreen() != "search")
+            return;
+
+        let { signal } = this._popularityAbort;
+        for(let { mediaId } of works)
+        {
+            let url = ppixiv.mediaCache.getMediaInfoSync(mediaId, { full: false })?.previewUrls[0];
+            if(url == null)
+                continue;
+
+            let img = document.createElement("img");
+            img.src = url;
+
+            // This cancels the image if the search is interrupted.
+            helpers.other.waitForImageLoad(img, signal);
+        }
     }
 
     _showPopularityStatus({ type, tier, tiers, done, total, cooldownUntil, oldestDate })

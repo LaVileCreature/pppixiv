@@ -393,9 +393,9 @@ export default class ScreenIllust extends Screen
         // Speculatively load the next image, which is what we'll show if you press page down, so
         // advancing through images is smoother.
         //
-        // If we're not local, don't do this when showing the first image, since the most common
-        // case is simply viewing a single image and then backing out to the search, so this avoids
-        // doing extra loads every time you load a single illustration.
+        // If we're not local, limit this when showing the first image, since the most common
+        // case is simply viewing a single image and then backing out to the search.  Only load
+        // what we can without API requests or loading more search results.
         if(!initial || helpers.mediaId.isLocal(mediaId))
         {
             // getNavigation may block to load more search results.  Run this async without
@@ -403,10 +403,23 @@ export default class ScreenIllust extends Screen
             (async() => {
                 let newMediaId = await this.getNavigation(this.latestNavigationDirectionDown);
 
+                // Stop if we're not viewing this image anymore.
+                if(this.currentMediaId != mediaId)
+                    return;
+
                 // Let ImagePreloader handle speculative loading.  If newMediaId is null,
                 // we're telling it that we don't need to load anything.
                 ImagePreloader.singleton.setSpeculativeImage(newMediaId);
             })();
+
+            // If the next page of results will take a long time to load, start before we reach the end.
+            if(this.latestNavigationDirectionDown)
+                this.dataSource?.preloadNextPage(mediaId);
+        }
+        else
+        {
+            let newMediaId = this.dataSource?.idList.getNeighboringMediaId(mediaId, this.latestNavigationDirectionDown);
+            ImagePreloader.singleton.setSpeculativeImage(newMediaId ?? null, { full: false });
         }
 
         this.refreshUi();

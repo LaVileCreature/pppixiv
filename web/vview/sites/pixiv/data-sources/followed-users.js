@@ -34,12 +34,12 @@ export default class DataSource_Follows extends DataSource
 
     async loadPageInternal(page)
     {
-        // Make sure the user info is loaded.  This should normally be preloaded by globalInitData
-        // in main.js, and this won't make a request.
-        this.userInfo = await ppixiv.userCache.getUserInfo(this.viewingUserId, { full: true });
-
-        // Update to refresh our page title, which uses userInfo.
-        this.callUpdateListeners();
+        // Load the user info.  We don't need to wait for this to finish.
+        ppixiv.userCache.getUserInfo(this.viewingUserId, { full: true }).then((userInfo) => {
+            // Update to refresh our page title, which uses userInfo.
+            this.userInfo = userInfo;
+            this.callUpdateListeners();
+        });
 
         let queryArgs = this.url.searchParams;
         let rest = queryArgs.get("rest") || "show";

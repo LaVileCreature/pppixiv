@@ -5,7 +5,8 @@ import PopularitySort, { getTierSearch, getTiersUnsupportedReason } from '../web
 
 // Make a fake site.  searches is { tier: [[illustId, bookmarks], ...] }, with the regular search under "plain".
 //
-// Small searches are normally handled differently, so this is turned off by default with exactMaxPages.
+// Small searches and the first block are normally handled differently, so this is turned off by default with
+// exactMaxPages and limitFirstBlocks.
 function makeSite(searches, { mode="hybrid", config={}, popular=[], hidden=[], ...options }={})
 {
     let counts = new Map(), requests = [], countRequests = [], statuses = [];
@@ -16,7 +17,7 @@ function makeSite(searches, { mode="hybrid", config={}, popular=[], hidden=[], .
     let site = { counts, requests, countRequests, statuses, beforeFetch: async() => { } };
     site.sort = new PopularitySort({
         mode,
-        config: { tiers: [1000, 500, 100], exactMaxPages: 0, smallMaxPages: 0, ...config },
+        config: { tiers: [1000, 500, 100], exactMaxPages: 0, smallMaxPages: 0, limitFirstBlocks: false, ...config },
         onStatus: (status) => statuses.push(status),
         fetchPage: async({ tier, page, signal, retry }) => {
             requests.push(`${tier ?? "plain"}/${page}${retry? "/retry":""}`);
@@ -305,4 +306,65 @@ test("the tail is split into small blocks", async() => {
     blocks = await readAll(site.sort);
     assert.deepEqual(blocks.map((block) => block.length), [17, 103, 120, 114]);
     assert.equal(new Set(blocks.flatMap(ids)).size, 354);
+});
+
+test("the first blocks are kept small unless counts are cached", async() => {
+    let searches = { 1000: range(1, 170, (i) => 1000 + i) };
+    let config = { limitFirstBlocks: true };
+    let blocks = await readAll(makeSite(searches, { config }).sort);
+    assert.deepEqual(blocks.map((block) => block.length), [60, 110]);
+    blocks.forEach(assertSorted);
+    assert.equal(new Set(blocks.flatMap(ids)).size, 170);
+
+    // Only the first page is loaded for the first block.
+    let site = makeSite(searches, { config });
+    await site.sort.nextBlock();
+    assert(!site.requests.includes("1000/2"));
+
+    // If counts are cached, there's no reason to split it.
+    blocks = await readAll(makeSite(searches, { config, countUncached: async() => 0 }).sort);
+    assert.deepEqual(blocks.map((block) => block.length), [170]);
+
+    // If only some of them are cached, show those first.  This doesn't request any pages twice.
+    let countUncached = async(works) => works.filter(({ illustId }) => Number(illustId) > 60).length;
+    site = makeSite(searches, { config, countUncached });
+    blocks = await readAll(site.sort);
+    assert.deepEqual(blocks.map((block) => block.length), [60, 110]);
+    assert.equal(new Set(site.requests).size, site.requests.length);
+
+    // This also applies if nothing is tagged, and in crawl mode.
+    searches = { plain: range(1, 300, (i) => i) };
+    for(let mode of ["hybrid", "crawl"])
+    {
+        blocks = await readAll(makeSite(searches, { config, mode }).sort);
+        assert.deepEqual(blocks.map((block) => block.length), [60, 120, 120]);
+    }
+
+    // If there's almost nothing in the first block, the next one is kept small too.
+    blocks = await readAll(makeSite({ 1000: [[901, 1000]], ...searches }, { config }).sort);
+    assert.deepEqual(blocks.map((block) => block.length), [1, 60, 120, 120]);
+});
+
+test("very small searches are completely sorted even if the first block is limited", async() => {
+    for(let mode of ["hybrid", "crawl"])
+    {
+        let site = makeSite({ plain: range(1, 100, (i) => (i * 37) % 100) }, { mode, config: { exactMaxPages: 2, limitFirstBlocks: true } });
+        let blocks = await readAll(site.sort);
+        assert.deepEqual(blocks.map((block) => block.length), [100]);
+        assertSorted(blocks[0]);
+    }
+});
+
+test("works are reported before their counts are loaded", async() => {
+    let events = [];
+    let site = makeSite({ 1000: [[1, 1000], [2, 1100], [3, 1200]] }, {
+        hidden: [3],
+        onBlockGathered: (works) => events.push(ids(works)),
+        getCounts: async() => {
+            events.push("counts");
+            return new Map();
+        },
+    });
+    await site.sort.nextBlock();
+    assert.deepEqual(events, [[1, 2], "counts"]);
 });

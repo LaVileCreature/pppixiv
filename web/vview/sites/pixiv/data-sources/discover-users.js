@@ -41,11 +41,12 @@ export default class DataSource_DiscoverUsers extends DataSource
 
         if(this.showingUserId != null)
         {
-            // Make sure the user info is loaded.
-            this.userInfo = await ppixiv.userCache.getUserInfo(this.showingUserId, { full: true });
-
-            // Update to refresh our page title, which uses user_info.
-            this.callUpdateListeners();
+            // Load the user info.  We don't need to wait for this to finish.
+            ppixiv.userCache.getUserInfo(this.showingUserId, { full: true }).then((userInfo) => {
+                // Update to refresh our page title, which uses user_info.
+                this.userInfo = userInfo;
+                this.callUpdateListeners();
+            });
         }
  
         // Get suggestions.  Each entry is a user, and contains info about a small selection of

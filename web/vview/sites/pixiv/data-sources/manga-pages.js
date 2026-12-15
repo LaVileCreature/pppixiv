@@ -36,7 +36,16 @@ export default class DataSource_MangaPages extends DataSource
         for(let page = 0; page < this.mediaInfo.pageCount; ++page)
             mediaIds.push(helpers.mediaId.getMediaIdForPage(this.mediaId, page));
 
-        // Preload thumbs before continuing.  This allows extraCache to know the aspect ratio of
+        // If we've already loaded full info, such as if we came here from viewing the image, we know the size
+        // of each page.
+        let mangaPages = ppixiv.mediaCache.getMediaInfoSync(this.mediaId)?.mangaPages ?? [];
+        for(let [page, { width, height }] of mangaPages.entries())
+        {
+            if(width > 0 && height > 0)
+                ppixiv.extraCache.setMediaAspectRatio(helpers.mediaId.getMediaIdForPage(this.mediaId, page), width / height);
+        }
+
+        // Otherwise, preload thumbs before continuing.  This allows extraCache to know the aspect ratio of
         // the image, so it's available to SearchView for aspect ratio thumbs.  These will often
         // already be cached from the view we came here from.
         let { promise } = ppixiv.extraCache.batchGetMediaAspectRatio(mediaIds);

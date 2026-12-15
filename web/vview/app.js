@@ -123,6 +123,15 @@ export default class App
         disableDarkReader.name = "darkreader-lock";
         document.head.appendChild(disableDarkReader);
 
+        // Connect to the image server now, so the connection is ready when we have thumbnails to load.
+        if(!ppixiv.native)
+        {
+            let preconnect = document.realCreateElement("link");
+            preconnect.rel = "preconnect";
+            preconnect.href = helpers.pixiv.adjustImageUrlHostname("https://i.pximg.net/").origin;
+            document.head.appendChild(preconnect);
+        }
+
         // Load image resources into blobs.
         this.loadResourceBlobs();
 
@@ -341,10 +350,14 @@ export default class App
         let token = this._setCurrentDataSourceToken = new Object();
 
         // A previous call may be waiting for a slow search to load.  Let the data source stop early,
-        // so we don't make the user wait for it.
+        // so we don't make the user wait for it.  Don't do this if we're staying in the same search,
+        // since we still want its results.
         if(this._setCurrentDataSourcePromise != null)
         {
-            this._dataSource?.interruptLoading();
+            let stayingInSearch = !args?.refresh && this._dataSource != null &&
+                ppixiv.site.getExistingDataSourceForUrl(ppixiv.plocation) == this._dataSource;
+            if(!stayingInSearch)
+                this._dataSource?.interruptLoading();
             this._pendingDataSource?.interruptLoading();
         }
 

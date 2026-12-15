@@ -8,8 +8,14 @@
 // longer need finish loading.
 //
 // ImagePreloader is told the media ID that we're currently showing, and the ID that we want
-// to speculatively load.  We'll run loads in parallel, giving the current image's resources
-// priority and cancelling loads when they're no longer needed.
+// to speculatively load.  Loads are split into two queues, which each run one load at a time:
+//
+// - Previews and Pixiv's 1200x1200 "regular" images are small, and are enough to make changing images
+// look fast, so these are always first.
+// - Everything else is only started when there are no small images left to load.  ViewerImages uses
+// waitForSmallImages to do the same thing.
+//
+// Loads are cancelled when they're no longer needed.
 
 import LocalAPI from '/vview/misc/local-api.js';
 import { helpers } from '/vview/misc/helpers.js';
@@ -33,6 +39,10 @@ export default class ImagePreloader
         // A queue of URLs that we've finished preloading recently.  We use this to tell if
         // we don't need to run a preload.
         this.recentlyPreloadedUrls = [];
+
+        // True if we're still loading small images for the current or next image, not including other
+        // nearby manga pages.
+        this._loadingImportantImages = false;
     }
 
     // Set the media ID the user is currently viewing.  If mediaId is null, the user isn't
@@ -43,49 +53,48 @@ export default class ImagePreloader
             return;
 
         this.currentMediaId = mediaId;
-        this.currentMediaInfo = null;
 
-        await this.guessPreload(mediaId);
+        // Cancel loads for the previous image, and start anything we can without full image info.
+        this.checkFetchQueue();
 
-        if(this.currentMediaId == null)
+        // Don't guess the main image's URL if there's a smaller image to load first, since they'd compete with
+        // each other.  We'll have image info by the time that finishes.
+        await this.guessPreload(this._getRegularImageUrl(mediaId) == null? mediaId:null);
+
+        // Stop if the illust was changed while we were loading.
+        if(mediaId == null || this.currentMediaId != mediaId)
             return;
 
         // Get the image data.  This will often already be available.
-        let illustInfo = await ppixiv.mediaCache.getMediaInfo(this.currentMediaId);
-
-        // Stop if the illust was changed while we were loading.
+        await ppixiv.mediaCache.getMediaInfo(mediaId);
         if(this.currentMediaId != mediaId)
             return;
-
-        // Store the illustInfo for currentMediaId.
-        this.currentMediaInfo = illustInfo;
 
         this.checkFetchQueue();
     }
 
     // Set the media ID we want to speculatively load, which is the next or previous image in
     // the current search.  If mediaId is null, we don't want to speculatively load anything.
-    async setSpeculativeImage(mediaId)
+    //
+    // If full is false, only load small images that don't need full image info.
+    async setSpeculativeImage(mediaId, { full=true }={})
     {
-        if(this._speculativeMediaId == mediaId)
+        if(this._speculativeMediaId == mediaId && this._speculativeFull == full)
             return;
 
         this._speculativeMediaId = mediaId;
-        this._speculativeMediaInfo = null;
-        if(this._speculativeMediaId == null)
+        this._speculativeFull = full;
+        this.checkFetchQueue();
+
+        if(mediaId == null || !full)
             return;
 
         // Get the image data.  This will often already be available.
-        let illustInfo = await ppixiv.mediaCache.getMediaInfo(this._speculativeMediaId);
-        if(this._speculativeMediaId != mediaId)
-            return;
+        await ppixiv.mediaCache.getMediaInfo(mediaId);
 
         // Stop if the illust was changed while we were loading.
         if(this._speculativeMediaId != mediaId)
             return;
-
-        // Store the illustInfo for speculativeMediaId.
-        this._speculativeMediaInfo = illustInfo;
 
         this.checkFetchQueue();
     }
@@ -94,131 +103,180 @@ export default class ImagePreloader
     // and when a fetch finishes.
     checkFetchQueue()
     {
-        // console.log("check queue:", this.currentMediaInfo != null, this._speculativeMediaInfo != null);
+        let { small, large, loadingImportantImages } = this._getWantedPreloads();
+        this._loadingImportantImages = loadingImportantImages;
 
-        // Make a list of fetches that we want to be running, in priority order.
-        let wantedPreloads = [];
-        if(this.currentMediaInfo != null)
-            wantedPreloads = wantedPreloads.concat(this._createPreloadersForIllust(this.currentMediaInfo, this.currentMediaId));
-        if(this._speculativeMediaInfo != null)
-            wantedPreloads = wantedPreloads.concat(this._createPreloadersForIllust(this._speculativeMediaInfo, this._speculativeMediaId));
-
-        // Remove all preloads from wantedPreloads that we've already finished recently.
-        let filteredPreloads = [];
-        for(let preload of wantedPreloads)
-        {
-            if(this.recentlyPreloadedUrls.indexOf(preload.url) == -1)
-                filteredPreloads.push(preload);
-        }
-
-        // If we don't want any preloads, stop.  If we have any running preloads, let them continue.
-        if(filteredPreloads.length == 0)
-        {
-            // console.log("Nothing to do");
-            return;
-        }
-
-        // Discard preloads beyond the number we want to be running.  If we're loading more than this,
-        // we'll start more as these finish.
-        let concurrentPreloads = 5;
-        filteredPreloads.splice(concurrentPreloads);
-        // console.log("Preloads:", filteredPreloads.length);
-
-        // If any preload in the list is running, stop.  We only run one preload at a time, so just
-        // let it finish.
-        for(let preload of filteredPreloads)
-        {
-            let activePreload = this._findActivePreloadByUrl(preload.url);
-            if(activePreload != null)
-                return;
-        }
-
-        // No preloads are running, so start the highest-priority preload.
+        // Cancel preloads that we don't want anymore.  They'll be removed from this.preloads once
+        // the cancellation completes.
         //
-        // updatedPreloadList allows us to run multiple preloads at a time, but we currently
-        // run them in serial.
-        let updatedPreloadList = [];
-        for(let preload of filteredPreloads)
-        {
-            // Start this preload.
-            // console.log("Start preload:", preload.url);
-            let promise = preload.start();
-            let aborted = false;
-            promise.catch((e) => {
-                if(e.name == "AbortError")
-                    aborted = true;
-            });
-
-            promise.finally(() => {
-                // Add the URL to recentlyPreloadedUrls, so we don't try to preload this
-                // again for a while.  We do this even on error, so we don't try to load
-                // failing images repeatedly.
-                //
-                // Don't do this if the request was aborted, since that just means the user
-                // navigated away.
-                if(!aborted)
-                {
-                    this.recentlyPreloadedUrls.push(preload.url);
-                    this.recentlyPreloadedUrls.splice(0, this.recentlyPreloadedUrls.length - 1000);
-                }
-
-                // When the preload finishes (successful or not), remove it from the list.
-                let idx = this.preloads.indexOf(preload);
-                if(idx == -1)
-                {
-                    console.error("Preload finished, but we weren't running it:", preload.url);
-                    return;
-                }
-                this.preloads.splice(idx, 1);
-
-                // See if we need to start another preload.
-                this.checkFetchQueue();
-            });
-
-            updatedPreloadList.push(preload);
-            break;
-        }
-
-        // Cancel preloads in this.preloads that aren't in updatedPreloadList.  These are
-        // preloads that we either don't want anymore, or which have been pushed further down
-        // the priority queue and overridden.
+        // If a large preload isn't one of the next few that we want, cancel it too, so it doesn't
+        // delay more important ones.
+        let maxLargePreloads = 5;
+        let wantedUrls = new Set([...small, ...large.slice(0, maxLargePreloads)].map(({ url }) => url));
         for(let preload of this.preloads)
         {
-            if(updatedPreloadList.indexOf(preload) != -1)
-                continue;
-
-            // console.log("Cancelling preload:", preload.url);
-            preload.cancel();
-
-            // Preloads stay in the list until the cancellation completes.
-            updatedPreloadList.push(preload);
+            if(!preload.aborted && !wantedUrls.has(preload.url))
+                preload.cancel();
         }
 
-        this.preloads = updatedPreloadList;
+        // Only run one preload in each list at a time.  Let the ones that are running finish.
+        if(small.length > 0)
+        {
+            if(!small.some(({ url }) => this._isPreloading(url)))
+            {
+                small[0].small = true;
+                this._startPreload(small[0]);
+            }
+        }
+        else if(large.length > 0)
+        {
+            if(!large.some(({ url }) => this._isPreloading(url)))
+                this._startPreload(large[0]);
+        }
     }
 
-    // Return the ResourceLoader if we're currently preloading url.
-    _findActivePreloadByUrl(url)
+    // Return the URL of the 1200x1200 image that ViewerImages will show while mediaId is loading, or null if it
+    // won't use one.
+    _getRegularImageUrl(mediaId)
     {
-        for(let preload of this.preloads)
-            if(preload.url == url)
-                return preload;
-        return null;
+        let slideshow = helpers.args.location.hash.get("slideshow") != null;
+        if(mediaId == null || ppixiv.mobile || slideshow)
+            return null;
+
+        let mediaInfo = ppixiv.mediaCache.getMediaInfoSync(mediaId, { full: false });
+        if(mediaInfo == null || mediaInfo.illustType == 2)
+            return null;
+
+        let { page } = helpers.mediaId.parse(mediaId);
+        return helpers.pixiv.getRegularImageUrl(mediaInfo.previewUrls?.[page]);
     }
 
-    // Return an array of preloaders to load resources for the given illustration.
-    _createPreloadersForIllust(mediaInfo, mediaId)
+    _startPreload(preload)
     {
+        this.preloads.push(preload);
+        preload.finished = preload.start().catch((e) => {
+            console.error("Error preloading:", preload.url, e);
+        }).then(() => {
+            // Add the URL to recentlyPreloadedUrls, so we don't try to preload this
+            // again for a while.  We do this even on error, so we don't try to load
+            // failing images repeatedly.
+            //
+            // Don't do this if the request was aborted, since that just means the user
+            // navigated away.
+            if(!preload.aborted)
+            {
+                this.recentlyPreloadedUrls.push(preload.url);
+                this.recentlyPreloadedUrls.splice(0, this.recentlyPreloadedUrls.length - 1000);
+            }
+
+            // When the preload finishes (successful or not), remove it from the list.
+            this.preloads.splice(this.preloads.indexOf(preload), 1);
+
+            // See if we need to start another preload.
+            this.checkFetchQueue();
+        });
+    }
+
+    // Return true if url has finished preloading recently, or if it's being preloaded now.
+    isPreloadedOrLoading(url)
+    {
+        return this.recentlyPreloadedUrls.includes(url) || this._isPreloading(url);
+    }
+
+    // Wait until small images for the current and next image are loaded.
+    async waitForSmallImages({ signal })
+    {
+        while(this._loadingImportantImages && !signal.aborted)
+        {
+            // Small images are loaded one at a time, so wait for the one that's running.
+            let preload = this.preloads.find(({ small, aborted }) => small && !aborted);
+            if(preload == null)
+                return;
+
+            await preload.finished;
+        }
+    }
+
+    // Return true if we're currently preloading url.
+    _isPreloading(url)
+    {
+        return this.preloads.some((preload) => preload.url == url && !preload.aborted);
+    }
+
+    // Return the preloads that we want and haven't finished recently, in priority order.
+    _getWantedPreloads()
+    {
+        // If we're not viewing an image, we don't want to preload anything.
+        if(this.currentMediaId == null)
+            return { small: [], large: [], loadingImportantImages: false };
+
+        let current = this._createPreloadersForIllust(this.currentMediaId, { isCurrent: true });
+        let next = this._createPreloadersForIllust(this._speculativeMediaId, { full: this._speculativeFull });
+
+        // The next image is often another page of the same post, so remove duplicates.
+        let seenUrls = new Set(this.recentlyPreloadedUrls);
+        let filter = (preloads) => preloads.filter(({ url }) => {
+            if(seenUrls.has(url))
+                return false;
+            seenUrls.add(url);
+            return true;
+        });
+
+        let importantImages = filter([...current.small, ...next.small]);
+        return {
+            loadingImportantImages: importantImages.length > 0,
+            small: [...importantImages, ...filter(current.nearbySmall)],
+            large: filter([...current.large, ...next.large, ...current.other, ...next.other]),
+        };
+    }
+
+    // Return preloaders to load resources for the given illustration:
+    //
+    // small: small images for the requested page
+    // nearbySmall: small images for nearby manga pages
+    // large: full images for the requested page and nearby manga pages
+    // other: anything else, which is only loaded if there's nothing else to do
+    //
+    // If full image info isn't loaded yet or full is false, only small and nearbySmall are returned.
+    _createPreloadersForIllust(mediaId, { full=true, isCurrent=false }={})
+    {
+        let results = { small: [], nearbySmall: [], large: [], other: [] };
+        if(mediaId == null)
+            return results;
+
+        let fullInfo = full? ppixiv.mediaCache.getMediaInfoSync(mediaId):null;
+        let mediaInfo = fullInfo ?? ppixiv.mediaCache.getMediaInfoSync(mediaId, { full: false });
+        if(mediaInfo == null)
+            return results;
+
         // Don't precache muted images.
         if(ppixiv.muting.anyTagMuted(mediaInfo.tagList))
-            return [];
+            return results;
         if(ppixiv.muting.isUserIdMuted(mediaInfo.userId))
-            return [];
+            return results;
 
-        // If this is an animation, preload the ZIP.
+        // If this is a video, preload the poster.
+        if(mediaInfo.illustType == "video")
+        {
+            results.large.push(new ImgResourceLoader([mediaInfo.mangaPages[0].urls.poster]));
+            return results;
+        }
+
+        // Preload thumbs first, since they'll load much faster.  Don't preload local thumbs,
+        // since they're generated on-demand by the local server and are just as expensive to
+        // load as the full image.
+        let previewUrls = mediaInfo.previewUrls ?? [];
+        let addPreview = (list, page) =>
+        {
+            let url = previewUrls[page];
+            if(url != null && LocalAPI.shouldPreloadThumbs(mediaId, url))
+                list.push(new ImgResourceLoader([url]));
+        };
+
+        // If this is an animation, preload the preview and the ZIP.
         if(mediaInfo.illustType == 2 && !helpers.mediaId.isLocal(mediaId))
         {
-            let results = [];
+            addPreview(results.small, 0);
 
             // Don't preload ZIPs in Firefox.  It has a bug in Fetch: when in an incognito window,
             // the actual streaming file read in IncrementalReader will stop returning data  after a
@@ -226,62 +284,48 @@ export default class ImagePreloader
             // this non-streaming read will prevent the unrelated streaming read from streaming, so
             // image loading will block until the file finishes loading instead of loading smoothly.)
             let firefox = navigator.userAgent.indexOf("Firefox/") != -1;
-            if(!firefox)
-                results.push(new FetchResourceLoader(mediaInfo.ugoiraMetadata.originalSrc));
+            let zipUrl = fullInfo?.ugoiraMetadata?.originalSrc;
 
-            // Preload the original image too, which ViewerUgoira displays if the ZIP isn't
-            // ready yet.
-            results.push(new ImgResourceLoader([mediaInfo.mangaPages[0].urls.original]));
+            // If we're already viewing this, the viewer is loading the ZIP itself.  If we started it
+            // earlier, let it finish.
+            if(zipUrl != null && !firefox && (!isCurrent || this._isPreloading(zipUrl)))
+                results.large.push(new FetchResourceLoader(zipUrl));
 
             return results;
         }
 
-        // If this is a video, preload the poster.
-        if(mediaInfo.illustType == "video")
-            return [new ImgResourceLoader([mediaInfo.mangaPages[0].urls.poster]) ];
+        // Otherwise, preload the images, starting with the requested page.
+        let { page } = helpers.mediaId.parse(mediaId);
+        addPreview(results.small, page);
 
-        // Otherwise, preload the images.  Preload thumbs first, since they'll load
-        // much faster.  Don't preload local thumbs, since they're generated on-demand
-        // by the local server and are just as expensive to load as the full image.
-        let results = [];
+        let regularUrl = this._getRegularImageUrl(mediaId);
+        if(regularUrl != null)
+            results.small.push(new ImgResourceLoader([regularUrl]));
 
-        let previewUrls = [];
-        for(let url of mediaInfo.previewUrls)
+        let addMainImage = (list, page, options) =>
         {
-            if(!LocalAPI.shouldPreloadThumbs(mediaId, url))
-                continue;
-            previewUrls.push(url);
-        }
+            let url = fullInfo?.getMainImageUrl(page).url;
+            if(url != null)
+                list.push(new ImgResourceLoader([url], options));
+        };
+        addMainImage(results.large, page);
 
-        if(previewUrls.length > 0)
-            results.push(new ImgResourceLoader(previewUrls));
-
-        // Preload the requested page.
-        let page = helpers.mediaId.parse(mediaId).page;
-        if(page < mediaInfo.mangaPages.length)
-        {
-            let { url } = mediaInfo.getMainImageUrl(page);
-            results.push(new ImgResourceLoader([url]));
-        }
-
+        // Preload the remaining pages.  If we're in partial preload mode, only preload nearby pages.
         let preloadMode = ppixiv.settings.get("preload_manga");
-        if(preloadMode == "partial" || preloadMode == "full")
+        for(let p = 0; p < previewUrls.length; ++p)
         {
-            // Preload the remaining pages.
-            for(let p = 0; p < mediaInfo.mangaPages.length; ++p)
-            {
-                if(p == page)
-                    continue;
+            if(p == page)
+                continue;
 
-                // Stagger loading pages that aren't near the current page.  If we're in
-                // partial preload mode, only preload nearby pages.
-                let staggered = p < page - 2 || p >= page + 2;
-                if(preloadMode == "partial" && staggered)
-                    continue;
+            let nearby = p >= page - 2 && p < page + 2;
+            if(nearby)
+                addPreview(results.nearbySmall, p);
+            else if(preloadMode != "partial")
+                addPreview(results.other, p);
 
-                let { url } = mediaInfo.getMainImageUrl(p);
-                results.push(new ImgResourceLoader([url], { staggered }));
-            }
+            // Stagger loading pages that aren't near the current page.
+            if(preloadMode == "full" || (preloadMode == "partial" && nearby))
+                addMainImage(nearby? results.large:results.other, p, { staggered: !nearby });
         }
 
         return results;

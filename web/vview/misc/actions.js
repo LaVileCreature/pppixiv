@@ -573,9 +573,9 @@ export default class Actions
 
         ppixiv.message.show(pages.length > 1? `Downloading ${pages.length} pages...`:`Downloading image...`);
 
-        let results = [];
+        let results = new Array(pages.length);
         try {
-            for(let page of pages)
+            for(let [idx, page] of pages.entries())
             {
                 let pageMediaId = helpers.mediaId.getMediaIdForPage(mediaId, page);
 
@@ -587,16 +587,29 @@ export default class Actions
                     let blob = await helpers.other.canvasToBlob(translatedCanvas, { type: "image/jpeg", quality: 0.95 });
                     let result = await blob.arrayBuffer();
                     result.extension = "jpg";
-                    results.push(result);
-                    continue;
+                    results[idx] = result;
                 }
-
-                // Download the image normally.
-                let url = mediaInfo.mangaPages[page].urls.original;
-                let result = await downloadPixivImage(url);
-                result.extension = helpers.strings.getExtension(url);
-                results.push(result);
             }
+
+            // Download the rest of the images normally, a few at a time.  If one fails, stop.
+            let remaining = [...pages.entries()].filter(([idx]) => results[idx] == null);
+            let downloadImages = async() =>
+            {
+                while(remaining.length > 0)
+                {
+                    let [idx, page] = remaining.shift();
+                    let url = mediaInfo.mangaPages[page].urls.original;
+                    try {
+                        let result = await downloadPixivImage(url);
+                        result.extension = helpers.strings.getExtension(url);
+                        results[idx] = result;
+                    } catch(e) {
+                        remaining = [];
+                        throw e;
+                    }
+                }
+            };
+            await Promise.all([downloadImages(), downloadImages(), downloadImages()]);
         } catch(e) {
             ppixiv.message.show(e.toString());
             return;

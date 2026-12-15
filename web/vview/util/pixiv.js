@@ -206,6 +206,18 @@ export function adjustImageUrlHostname(url, { host=null }={})
     return url;
 }
 
+// Given a 540x540 preview URL, return the URL for Pixiv's 1200x1200 image.  This is the same as "regular" in
+// the full image data, but we can get it without waiting for that to load.  Return null if this isn't a
+// preview URL that we recognize.
+//
+// https://i.pximg.net/c/540x540_70/img-master/img/.../12345678_p0_master1200.jpg
+// https://i.pximg.net/img-master/img/.../12345678_p0_master1200.jpg
+export function getRegularImageUrl(previewUrl)
+{
+    let match = /^(https:\/\/[^\/]+)\/c\/[^\/]+(\/img-master\/.+_master1200\.jpg)$/.exec(previewUrl ?? "");
+    return match? match[1] + match[2]:null;
+}
+
 // Given a low-res thumbnail URL from thumbnail data, return a high-res thumbnail URL.
 // If page isn't 0, return a URL for the given manga page.
 export function getHighResThumbnailUrl(url, page=0)

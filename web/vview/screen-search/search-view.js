@@ -403,6 +403,9 @@ export default class SearchView extends Widget
 
         if(dataSource != this.dataSource)
         {
+            // If we're still loading a page from the old data source, don't wait for it.
+            this._loadPageRunner.abort();
+
             // Remove listeners from the old data source.
             if(this.dataSource != null)
                 this.dataSource.removeEventListener("updated", this.dataSourceUpdated);
@@ -423,8 +426,15 @@ export default class SearchView extends Widget
         this.loadExpandedMediaIds();
 
         // Load the initial page if we haven't yet.
-        await this.loadDataSourcePage({ cause: "initialization" });
-        signal.throwIfAborted();
+        //
+        // If we already have it, don't wait.  Another page might be loading, which can take a long time,
+        // and we already have something to show.
+        let haveInitialPage = this.dataSource.idList.isPageLoaded(this.dataSource.initialPage);
+        if(!haveInitialPage)
+        {
+            await this.loadDataSourcePage({ cause: "initialization" });
+            signal.throwIfAborted();
+        }
 
         // If we weren't given a media ID to scroll to, see if we have a scroll position to restore.
         // If so, tell refreshImages that we want it to be included.
@@ -443,6 +453,10 @@ export default class SearchView extends Widget
             this.scrollToMediaId(targetMediaId);
         else if(!this.restoreScrollPosition(args.state.scroll?.scrollPosition))
             this.scrollContainer.scrollTop = 0;
+
+        // See if we need another page now that we have thumbnails.
+        if(haveInitialPage)
+            this.loadDataSourcePage();
     }
 
     loadDataSourcePage({cause="thumbnails"}={})
@@ -468,12 +482,13 @@ export default class SearchView extends Widget
 
         await this.dataSource.loadPage(loadPage, { cause });
 
+        // Stop if the data source changed while we were loading.
+        signal.throwIfAborted();
+
         // Refresh the view with any new data.  Skip this if we're in the middle of setDataSource,
         // since it wants to make the first refreshImages call.
         if(!this._setDataSourceRunner.isRunning)
             this.refreshImages({cause: "data-source-updated"});
-
-        signal.throwIfAborted();
 
         // If we have no IDs and nothing is loading, the data source is empty (no results).
         if(this.dataSource?.hasNoResults)
@@ -489,12 +504,15 @@ export default class SearchView extends Widget
     }
 
     // Return the next data source page we want to load.
+    //
+    // This can return a page that's already being loaded by something else, such as by navigating past
+    // the last image.  We still need to wait for it, so we refresh when it finishes.
     get _dataSourcePageToLoad()
     {
         // We load pages when the last thumbs on the previous page are loaded, but the first
         // time through there's no previous page to reach the end of.  Always make sure the
         // first page is loaded (usually page 1).
-        if(this.dataSource && !this.dataSource.isPageLoadedOrLoading(this.dataSource.initialPage))
+        if(this.dataSource && !this.dataSource.isPageFinished(this.dataSource.initialPage))
             return this.dataSource.initialPage;
 
         // After the first page, don't load anything if there are no thumbs.  This avoids uncontrolled
@@ -511,7 +529,7 @@ export default class SearchView extends Widget
         if(lastThumb.dataset.nearby)
         {
             let loadPage = parseInt(lastThumb.dataset.searchPage) + 1;
-            if(this.dataSource.canLoadPage(loadPage) && !this.dataSource.isPageLoadedOrLoading(loadPage))
+            if(this.dataSource.canLoadPage(loadPage) && !this.dataSource.isPageFinished(loadPage))
                 return loadPage;
         }
 
@@ -521,7 +539,7 @@ export default class SearchView extends Widget
         if(firstThumb.dataset.nearby)
         {
             let loadPage = parseInt(firstThumb.dataset.searchPage) - 1;
-            if(!this.dataSource.isPageLoadedOrLoading(loadPage))
+            if(!this.dataSource.isPageFinished(loadPage))
                 return loadPage;
         }
 

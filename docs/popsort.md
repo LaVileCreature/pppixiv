@@ -10,7 +10,14 @@ The Sort menu in tag searches has two extra entries:
 Results are loaded in blocks of a few search pages. Each block is sorted exactly by bookmark count,
 but blocks aren't sorted against each other, so a work that has outgrown its tag can appear at the top
 of a later block. Works nobody has tagged only appear at the end, if they're recent enough. Blocks
-are kept small so they load quickly, unless the bookmark counts are already cached.
+are kept small so they load quickly, unless the bookmark counts are already cached. Until
+12 works are shown, blocks also stop after one search page (60 works) if they need more than 40 new
+bookmark counts, so there's something to see sooner.
+
+When flipping through images, the next block starts loading 15 works before the end of the current one.
+
+Search pages are remembered for 5 minutes, so changing filters or switching between the two sorts doesn't
+request them again. Refreshing the search forgets them.
 
 Small searches are treated differently. Up to 2 pages (120 works), everything is sorted in one block.
 Up to 10 pages, the regular search at the end covers every work instead of only the newest 300.
@@ -33,9 +40,11 @@ Muted works are left out completely instead of being shown as muted, so no count
   Settings are in `popularitySortDefaults`.
 - `web/vview/misc/bookmark-counts.js`: bookmark count requests, caching and rate limiting. Settings are
   in `bookmarkCountDefaults`.
+- `web/vview/misc/request-cache.js`: remembers search pages.
 - `web/vview/sites/pixiv/data-sources/search-illusts.js`: connects these to the search.
-- `DataSource.interruptLoading` is called by `app.js` when navigating. Without it, the app waits for the
-  first page to finish loading before it navigates, which can take a long time here.
+- `DataSource.interruptLoading` is called by `app.js` when navigating to a different search. Without it, the
+  app waits for the first page to finish loading before it navigates, which can take a long time here.
+- `DataSource.preloadNextPage` is called by `ScreenIllust` to load the next block early.
 
 The mode is stored in the URL hash (`#ppixiv?popsort=hybrid` or `popsort=crawl`).
 

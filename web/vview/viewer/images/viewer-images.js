@@ -4,6 +4,7 @@ import ImageEditor from '/vview/viewer/images/editing.js';
 import ImageEditingOverlayContainer from '/vview/viewer/images/editing-overlay-container.js';
 import Slideshow from '/vview/misc/slideshow.js';
 import LocalAPI from '/vview/misc/local-api.js';
+import ImagePreloader from '/vview/misc/image-preloader.js';
 import DirectAnimation from '/vview/actors/direct-animation.js';
 import { helpers, FixedDOMRect, OpenWidgets, GuardedRunner } from '/vview/misc/helpers.js';
 
@@ -335,13 +336,28 @@ export default class ViewerImages extends Viewer
         if(!LocalAPI.shouldPreloadThumbs(this.mediaId, previewUrl))
             previewUrl = null;
 
+        // The main image can take a long time to load.  Load Pixiv's 1200x1200 image too, so we have something
+        // reasonably sharp to show in the meantime.  This doesn't need full image info, so it can start
+        // loading earlier.  This is null for local images and slideshows.
+        let regularUrl = ppixiv.mobile? null:helpers.pixiv.getRegularImageUrl(previewUrl);
+
         // Set the image URLs.
-        this._imageContainer.setImageUrls({ imageUrl: url, previewUrl, translationUrl, inpaintUrl });
+        this._imageContainer.setImageUrls({ regularUrl, previewUrl, translationUrl, inpaintUrl });
+
+        // If we have a regular image, load it and the next image's before starting the main image.  The main
+        // image is usually much bigger, and if they load together on a slow connection, the small images take
+        // nearly as long as the main one.  Don't do this if the main image is already loading or preloaded.
+        let delayMainImage = url != null && this._imageContainer.regularImage.src &&
+            !this._imageContainer.isMainImageUrl(url) && !ImagePreloader.singleton.isPreloadedOrLoading(url);
+        this._imageContainer.setMainImageUrl(delayMainImage? null:url);
 
         // If the main image is already displayed, the image was already displayed and we're just
         // refreshing.
         if(this._imageContainer.displayedImage == "main")
             return;
+
+        // Show the regular image when it's ready.  Don't wait for it, so it doesn't delay anything else.
+        let regularImagePromise = this._showRegularImage();
 
         // Wait until the preview image (if we have one) is ready.  This will finish quickly
         // if it's preloaded.
@@ -374,7 +390,7 @@ export default class ViewerImages extends Viewer
         let decodePromise = null;
         if(!ppixiv.mobile)
         {
-            if(url != null && this._imageContainer.complete)
+            if(url != null && !delayMainImage && this._imageContainer.complete)
             {
                 decodePromise = this._decodeImage(this._imageContainer);
 
@@ -382,10 +398,21 @@ export default class ViewerImages extends Viewer
                 imageReady = await helpers.other.awaitWithTimeout(decodePromise, 50) != "timed-out";
             }
             signal.throwIfAborted();
+
+            // Likewise, skip the preview if the regular image is about to be displayed.
+            if(!imageReady && this._imageContainer.regularImageComplete)
+            {
+                await helpers.other.awaitWithTimeout(regularImagePromise, 50);
+                signal.throwIfAborted();
+            }
         }
 
-        // If the main image is already ready, show it.  Otherwise, show the preview image.
-        this._imageContainer.displayedImage = imageReady? "main":"preview";
+        // If the main image is already ready, show it.  Otherwise, show the preview image, unless we're
+        // already showing the regular image.
+        if(imageReady)
+            this._imageContainer.displayedImage = "main";
+        else if(this._imageContainer.displayedImage != "regular")
+            this._imageContainer.displayedImage = "preview";
 
         // Let our caller know that we're showing something.
         this.ready.accept(true);
@@ -409,6 +436,16 @@ export default class ViewerImages extends Viewer
         // until we actually display an image so it doesn't run while there's nothing visible.
         if(this._slideshowMode)
             this.pauseAnimation = true;
+
+        // Start loading the main image if we were waiting for smaller ones.  Do this even if they failed.
+        if(delayMainImage)
+        {
+            await helpers.other.waitForImageLoad(this._imageContainer.regularImage);
+            signal.throwIfAborted();
+            await ImagePreloader.singleton.waitForSmallImages({ signal });
+            signal.throwIfAborted();
+            this._imageContainer.setMainImageUrl(url);
+        }
 
         // If the image isn't downloaded, load it now.  this._imageContainer.decode will do this
         // too, but it doesn't support AbortSignal.
@@ -446,6 +483,36 @@ export default class ViewerImages extends Viewer
         this.pauseAnimation = false;
 
         this._imageContainer.displayedImage = "main";
+    }
+
+    // Wait for the regular image and display it, unless the main image is displayed first.
+    //
+    // This keeps running after _refreshImage finishes, so it doesn't use its signal.
+    async _showRegularImage()
+    {
+        let imageContainer = this._imageContainer;
+        let { regularImage } = imageContainer;
+        let url = regularImage.src;
+        if(!url || imageContainer.displayedImage == "regular")
+            return;
+
+        if(await helpers.other.waitForImageLoad(regularImage) != null)
+            return;
+
+        // This doesn't set ViewerImages.decoding, since this image is small and decodes quickly.
+        try {
+            await regularImage.decode();
+        } catch(e) {
+            // The image failed to load, or it was removed because we don't need it anymore.
+            return;
+        }
+
+        // Stop if we were shut down or the image was changed while we were waiting.
+        if(this.shutdownSignal.aborted || regularImage.src != url)
+            return;
+
+        if(imageContainer.displayedImage != "main")
+            imageContainer.displayedImage = "regular";
     }
 
     async _decodeImage(img)
@@ -1617,6 +1684,7 @@ class ImagesContainer extends Widget
                 <img class="filtering displayed-image translation-image" hidden>
                 <img class="filtering displayed-image inpaint-image" hidden>
                 <img class="filtering displayed-image low-res-preview" hidden>
+                <img class="filtering displayed-image regular-image" hidden>
             </div>
         `});
 
@@ -1624,6 +1692,7 @@ class ImagesContainer extends Widget
         this.inpaintImage = this.root.querySelector(".inpaint-image");
         this.translationImage = this.root.querySelector(".translation-image");
         this.previewImage = this.root.querySelector(".low-res-preview");
+        this.regularImage = this.root.querySelector(".regular-image");
 
         // Set these images to high-priority to try to encourage the browser to queue
         // them ahead of thumbnails that might be loading in the background.
@@ -1631,6 +1700,7 @@ class ImagesContainer extends Widget
         this.inpaintImage.fetchPriority = "high";
         this.translationImage.fetchPriority = "high";
         this.previewImage.fetchPriority = "high";
+        this.regularImage.fetchPriority = "high";
     }
 
     shutdown()
@@ -1651,27 +1721,56 @@ class ImagesContainer extends Widget
             this.previewImage = null;
         }
 
+        if(this.regularImage)
+        {
+            this.regularImage.src = helpers.other.blankImage;
+            this.regularImage.remove();
+            this.regularImage = null;
+        }
+
         super.shutdown();
     }
 
-    setImageUrls({ imageUrl, inpaintUrl, translationUrl, previewUrl })
+    // Set the URL of an image, or clear it if src is null.
+    _setImageSource(img, src)
     {
         // Work around an ancient legacy browser mess: img.src is "" by default (no image), but if
         // you set it back to "", it ends up being resolved as an empty URL and getting set to window.location,
         // and causing bogus network requests and errors.  We have to manually remove the attribute
         // instead to work around this.
-        function setImageSource(img, src)
-        {
-            if(src)
-                img.src = src;
-            else
-                img.removeAttribute("src");
-        }
+        if(src)
+            img.src = src;
+        else
+            img.removeAttribute("src");
+    }
 
-        setImageSource(this.mainImage, imageUrl);
-        setImageSource(this.inpaintImage, inpaintUrl);
-        setImageSource(this.translationImage, translationUrl);        
-        setImageSource(this.previewImage, previewUrl);
+    isMainImageUrl(imageUrl)
+    {
+        return this.mainImage.getAttribute("src") == imageUrl;
+    }
+
+    setMainImageUrl(imageUrl)
+    {
+        this._setImageSource(this.mainImage, imageUrl);
+    }
+
+    // Set the URLs for everything except the main image.
+    setImageUrls({ inpaintUrl, translationUrl, previewUrl, regularUrl })
+    {
+        this._setImageSource(this.inpaintImage, inpaintUrl);
+        this._setImageSource(this.translationImage, translationUrl);
+        this._setImageSource(this.previewImage, previewUrl);
+
+        // We don't need the regular image if we're already displaying the main one.  If this hasn't changed,
+        // leave it alone, so we don't interrupt it if it's loading.
+        if(this.displayedImage == "main")
+            regularUrl = null;
+        if(this.regularImage.getAttribute("src") != (regularUrl ?? null))
+        {
+            if(this.displayedImage == "regular")
+                this.displayedImage = "preview";
+            this._setImageSource(this.regularImage, regularUrl);
+        }
 
         this._refreshInpaintVisibility();
     }
@@ -1693,18 +1792,31 @@ class ImagesContainer extends Widget
         return Promise.all(promises);
     }
 
-    // Set whether the main image or preview image are visible.
+    // Return true if the regular image has finished loading.
+    get regularImageComplete()
+    {
+        return this.regularImage.complete && this.regularImage.naturalWidth > 0;
+    }
+
+    // Set which image is visible: "main", "regular" or "preview".
     set displayedImage(displayedImage)
     {
         this.mainImage.hidden = displayedImage != "main";
         this.previewImage.hidden = displayedImage != "preview";
+        this.regularImage.hidden = displayedImage != "regular";
         this._refreshInpaintVisibility();
+
+        // Once the main image is visible, we don't need the regular one.  Stop loading it if it isn't finished.
+        if(displayedImage == "main")
+            this.regularImage.removeAttribute("src");
     }
 
     get displayedImage()
     {
         if(!this.mainImage.hidden)
             return "main";
+        else if(!this.regularImage.hidden)
+            return "regular";
         else if(!this.previewImage.hidden)
             return "preview";
         else

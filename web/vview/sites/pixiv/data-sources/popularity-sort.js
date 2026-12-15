@@ -37,6 +37,12 @@ export const popularitySortDefaults = Object.freeze({
     minFastBlockItems: 12,
     maxBlockCounts: 40,
 
+    // If limitFirstBlocks is true, also stop loading pages for a block once we'd have to look up more than
+    // maxBlockCounts, until we've returned minFastBlockItems works.  There's little or nothing to see until
+    // then, so it's more important for these to be fast.  This isn't used for searches that fit in
+    // exactMaxPages.
+    limitFirstBlocks: true,
+
     // Don't look up bookmark counts for tiers below this.
     exactMinTier: 0,
 
@@ -64,7 +70,7 @@ export const popularitySortDefaults = Object.freeze({
 
     // Until we find something, request this many tiers at once.  Most searches have nothing in
     // the top few tiers.
-    probeTiers: 3,
+    probeTiers: 6,
 });
 
 // Return the search for a tier.  Pixiv applies this to the whole search, even if it contains "or".
@@ -109,6 +115,10 @@ export default class PopularitySort
         // IDs to counts, with null for unknown counts.
         getCounts,
 
+        // This is called with the works in a block before looking up their bookmark counts.  Some of them
+        // may be left out of the results if they don't have enough bookmarks.
+        onBlockGathered=() => { },
+
         // Return the number of works that getCounts would have to make requests for.
         countUncached=async(works) => works.length,
 
@@ -122,6 +132,7 @@ export default class PopularitySort
         this._fetchPage = fetchPage;
         this._getCounts = getCounts;
         this._countUncached = countUncached;
+        this._onBlockGathered = onBlockGathered;
         this._onStatus = onStatus;
         this._mode = mode;
 
@@ -239,6 +250,7 @@ export default class PopularitySort
         let pagesLoaded = 0;
         let oldestDate = null;
         let reachedMaxPages = false;
+        let limitBlock = this._config.limitFirstBlocks && this._seen.size < this._config.minFastBlockItems;
 
         while(sourceIdx < this._sources.length)
         {
@@ -256,7 +268,7 @@ export default class PopularitySort
             if(!this._foundTiers && page == 1)
                 this._probeTiers(sourceIdx, { signal });
 
-            if(await this._wouldDelayBlock(source, works, { signal }))
+            if(await this._wouldDelayBlock(source, page, works, { signal }))
                 break;
 
             let endPage = null;
@@ -285,6 +297,12 @@ export default class PopularitySort
                     continue;
                 }
 
+                // If this page would make one of the first blocks slow, leave it for the next block.  Always sort
+                // very small searches completely.
+                let limitPages = limitBlock && (source.tier != null || lastPage > this._config.exactMaxPages);
+                if(limitPages && await this._wouldDelayBlock(source, page, works, { signal }))
+                    break;
+
                 pagesLoaded++;
                 emptyPages = 0;
                 sourceIsEmpty = false;
@@ -297,6 +315,11 @@ export default class PopularitySort
                     if(!work.hidden && !this._seen.has(work.illustId) && !works.has(work.illustId))
                         works.set(work.illustId, { ...work, tier: source.tier });
                 }
+
+                // If it's already slow, don't wait for another page.
+                if(limitPages && this._isSorted(source) &&
+                    await this._countUncached([...works.values()]) > this._config.maxBlockCounts)
+                    endPage = page;
             }
 
             // Always include the regular search, since we may have popular works to add to it.
@@ -327,14 +350,14 @@ export default class PopularitySort
         };
     }
 
-    // Return true if adding source to a block would take too long.  It's better to show something
-    // quickly, and put the next tier in its own block.
-    async _wouldDelayBlock(source, works, { signal })
+    // Return true if adding a page from source to a block would take too long.  It's better to show something
+    // quickly, and put the page in its own block.
+    async _wouldDelayBlock(source, page, works, { signal })
     {
         if(works.size < this._config.minFastBlockItems || !this._isSorted(source))
             return false;
 
-        let { works: newWorks } = await this._getPage({ tier: source.tier, page: 1, signal });
+        let { works: newWorks } = await this._getPage({ tier: source.tier, page, signal });
         newWorks = newWorks.filter(({ illustId, hidden }) => !hidden && !works.has(illustId));
         if(newWorks.length == 0)
             return false;
@@ -344,6 +367,8 @@ export default class PopularitySort
 
     async _sortBlock({ works, sources }, { signal })
     {
+        this._onBlockGathered(works);
+
         // If this block isn't sorted, leave it in search order.
         if(!this._isSorted(sources[0]))
             return works.map((work) => ({ ...work, bookmarkCount: null }));
