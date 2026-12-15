@@ -340,6 +340,14 @@ export default class App
         // finish first.
         let token = this._setCurrentDataSourceToken = new Object();
 
+        // A previous call may be waiting for a slow search to load.  Let the data source stop early,
+        // so we don't make the user wait for it.
+        if(this._setCurrentDataSourcePromise != null)
+        {
+            this._dataSource?.interruptLoading();
+            this._pendingDataSource?.interruptLoading();
+        }
+
         // Wait for any other running setCurrentDataSource calls to finish.
         while(this._setCurrentDataSourcePromise != null)
             await this._setCurrentDataSourcePromise;
@@ -348,7 +356,7 @@ export default class App
         if(token !== this._setCurrentDataSourceToken)
             return;
 
-        let promise = this._setCurrentDataSourcePromise = this._setCurrentDataSource(args);
+        let promise = this._setCurrentDataSourcePromise = this._setCurrentDataSource({ ...args, token });
         promise.finally(() => {
             if(promise == this._setCurrentDataSourcePromise)
                 this._setCurrentDataSourcePromise = null;
@@ -356,7 +364,7 @@ export default class App
         return promise;
     }
 
-    async _setCurrentDataSource({cause, refresh, scrollToTop, startAtBeginning})
+    async _setCurrentDataSource({cause, refresh, scrollToTop, startAtBeginning, token})
     {
         let args = helpers.args.location;
 
@@ -432,7 +440,15 @@ export default class App
         // pages.
         if(newScreen.screenType == "illust" && args.hash.get("slideshow") == "first")
         {
+            // Remember the data source, so it can be interrupted if the user navigates while it's loading.
+            this._pendingDataSource = dataSource;
             mediaId = await this.getMediaIdForSlideshow({ dataSource });
+            this._pendingDataSource = null;
+
+            // Stop if the user navigated somewhere else.
+            if(token !== this._setCurrentDataSourceToken)
+                return;
+
             if(mediaId == null)
             {
                 // The search for this slideshow didn't return any images.  This can happen

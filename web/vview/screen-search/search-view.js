@@ -1215,7 +1215,9 @@ export default class SearchView extends Widget
             label.hidden = false;
             label.querySelector(".label").innerText = basename;
         } else {
-            label.hidden = true;
+            let text = this.dataSource?.getThumbnailLabel(mediaId);
+            label.hidden = text == null;
+            label.querySelector(".label").innerText = text ?? "";
         }
     }
 
@@ -1396,6 +1398,8 @@ export default class SearchView extends Widget
             this.mediaIdsExpandedByDefault = ppixiv.settings.get("expand_manga_thumbnails");
         else
             this.mediaIdsExpandedByDefault = expandThumbs == "1";
+
+        this._mediaIdExpandedCache = null;
     }
 
     // Store this.expandedMediaIds to history.

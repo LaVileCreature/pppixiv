@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name        ppixiv for Pixiv
+// @name        ppixiv for Pixiv (popsort)
 // @author      ppixiv
-// @namespace   ppixiv
+// @namespace   ppixiv-popsort
 // @description Better Pixiv viewing | Fullscreen images | Faster searching | Bigger thumbnails | Download ugoira MKV | Ugoira seek bar | Download manga ZIP | One-click like, bookmark, follow | One-click zoom and pan
 // @homepage    https://github.com/ppixiv/ppixiv
 // @match       https://*.pixiv.net/*

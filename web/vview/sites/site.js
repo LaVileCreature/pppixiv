@@ -46,7 +46,13 @@ export class Site
 
         // Canonicalize the URL to see if we already have a data source for this URL.  We only
         // keep one data source around for each canonical URL (eg. search filters).
-        let canonicalUrl = helpers.getCanonicalUrl(url, { startAtBeginning: true }).url.toString();
+        let canonicalArgs = helpers.getCanonicalUrl(url, { startAtBeginning: true });
+
+        // Expanding manga pages only affects how results are displayed, so don't throw away results
+        // when it changes.
+        let expandThumbs = canonicalArgs.hash.get("expand-thumbs");
+        canonicalArgs.hash.delete("expand-thumbs");
+        let canonicalUrl = canonicalArgs.url.toString();
         let oldDataSource = this.dataSourcesByUrl[canonicalUrl];
         if(!force && oldDataSource != null)
         {
@@ -59,7 +65,16 @@ export class Site
             if(!oldDataSource.canLoadPage(page))
                 console.log(`Not using cached data source because it can't load page ${page}`);
             else
+            {
+                // Update this in the data source's URL, so it's kept in links to other searches.
+                let oldArgs = new helpers.args(oldDataSource.url);
+                if(oldArgs.get("#expand-thumbs") != expandThumbs)
+                {
+                    oldArgs.set("#expand-thumbs", expandThumbs);
+                    oldDataSource.url = oldArgs.url;
+                }
                 return oldDataSource;
+            }
         }
         
         // The search page isn't part of the canonical URL, but keep it in the URL we create

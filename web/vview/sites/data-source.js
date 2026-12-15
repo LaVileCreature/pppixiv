@@ -72,6 +72,10 @@ export default class DataSource extends EventTarget
         this.active = false;
     }
 
+    // This is called if the user navigates while we're still loading.  Data sources that can take a long
+    // time to load can override this to stop early.
+    interruptLoading() { }
+
     // Return the URL to use to return to this search.  For most data sources, this is the URL
     // it was initialized with.
     get searchUrl() { return this.url; }
@@ -591,6 +595,9 @@ export default class DataSource extends EventTarget
 
         return { args, buttonIsSelected };
     }
+
+    // Return text to show on the thumbnail for mediaId, or null to not show anything.
+    getThumbnailLabel(mediaId) { return null; }
 
     // Return true of the thumbnail view should show bookmark icons for this source.
     get showBookmarkIcons()

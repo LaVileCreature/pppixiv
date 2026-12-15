@@ -13,24 +13,28 @@ export default class MessageWidget extends Widget
 
         this.timer = null;
 
+        // The message that's currently visible, or null.
+        this.currentMessage = null;
+
         // Dismiss messages when changing screens.
         window.addEventListener("screenchanged", (e) => this.hide(), this._signal);
     }
 
-    show(message)
+    // Show a message.  If timeout is null, show it until it's replaced or hide is called.
+    show(message, { timeout=3000 }={})
     {
         console.assert(message != null);
         console.log(message);
 
         this.clearTimer();
 
+        this.currentMessage = message;
         this.root.querySelector(".message").innerHTML = message;
 
         this.root.classList.add("show");
         this.root.classList.remove("centered");
-        this.timer = realSetTimeout(() => {
-            this.root.classList.remove("show");
-        }, 3000);
+        if(timeout != null)
+            this.timer = realSetTimeout(() => this.hide(), timeout);
     }
 
     clearTimer()
@@ -45,6 +49,7 @@ export default class MessageWidget extends Widget
     hide()
     {
         this.clearTimer();
+        this.currentMessage = null;
         this.root.classList.remove("show");
     }
 }
