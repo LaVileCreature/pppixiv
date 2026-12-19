@@ -1534,11 +1534,6 @@ body.hide-r18g .r18g { display: none; }
             display: none;
         }
 
-        // Works the user has already viewed.
-        &.seen:not(.muted):not(:hover) .thumb {
-            filter: brightness(0.4);
-        }
-
         // Works posted since the last visit.
         .new-work {
             position: absolute;

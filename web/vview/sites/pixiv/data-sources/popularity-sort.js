@@ -3,11 +3,11 @@
 // Users tag popular works with tags like "1000users入り".  We search for each of these along
 // with the user's search, most popular first, which gives us popular works for about the same
 // number of requests as a regular search.  These tags are only added occasionally and go out of
-// date, so we then look up actual bookmark counts and sort by them.
+// date, so we then look up the actual bookmark count of every work we find, and sort all of them.
 //
-// Looking up counts is slow, so this is done in blocks of a few search pages.  Each block is
-// sorted exactly, but blocks aren't sorted against each other.  A block becomes one page in the
-// data source.  Blocks are only loaded when they're asked for.
+// Looking up counts is slow, so this keeps going in the background, and reports everything it has
+// sorted so far as it goes.  The order is always exact for the works that have been counted.  A work
+// that's counted later is put where it belongs, which can be above works that were already shown.
 //
 // After we run out of tags to search for, we look at a few pages of the regular search, to
 // find works that haven't been tagged.  This is called the tail.  The "crawl" mode only does this.
@@ -20,57 +20,34 @@ export const popularitySortDefaults = Object.freeze({
     // The users入り tags to search for.  Other numbers are rare enough to not be worth a request.
     tiers: Object.freeze([100000, 50000, 30000, 10000, 5000, 3000, 1000, 500, 300, 100, 50]),
 
-    // The number of search pages in each block.
-    blockPages: 2,
-
-    // If a tier has this many pages or less, put the whole thing in one block so it's
-    // completely sorted.
-    fullTierMaxPages: 3,
-
-    // If a tier ends and the block has fewer works than this, add the next tier to the same block.
-    // Stop after maxBlockSearchPages, not counting empty tiers.
-    minBlockItems: 48,
-    maxBlockSearchPages: 6,
-
-    // If a block has at least minFastBlockItems, don't add another tier to it if we'd have to look
-    // up more than maxBlockCounts bookmark counts, so there's something to see quickly.
-    minFastBlockItems: 12,
-    maxBlockCounts: 40,
-
-    // If limitFirstBlocks is true, also stop loading pages for a block once we'd have to look up more than
-    // maxBlockCounts, until we've returned minFastBlockItems works.  There's little or nothing to see until
-    // then, so it's more important for these to be fast.  This isn't used for searches that fit in
-    // exactMaxPages.
-    limitFirstBlocks: true,
-
-    // Don't look up bookmark counts for tiers below this.
-    exactMinTier: 0,
-
-    // The block size, and the maximum number of pages of the regular search to look at after the
-    // tiers.  We usually don't have any bookmark counts for these, so larger blocks are slow.
-    tailBlockPages: 2,
+    // The maximum number of pages of the regular search to look at after the tiers.  We usually don't
+    // have bookmark counts for these, and there can be far too many to look at all of them.
     tailMaxPages: 5,
 
     // If the whole search has this many pages or less, load all of it in the tail.
     smallMaxPages: 10,
 
-    // If the whole search has this many pages or less, sort it all at once and don't use tiers.
+    // If the whole search has this many pages or less, sort all of it and don't use tiers.
     exactMaxPages: 2,
 
     // Hide works with fewer bookmarks than this.
     minBookmarks: 0,
 
-    // Stop searching after this many blocks in a row have nothing to show.  This can happen if most
-    // works are hidden, and we don't want to load the whole search looking for something.
-    maxEmptyBlocks: 10,
-
-    // The block size and maximum number of pages in crawl mode.
-    crawlBlockPages: 2,
+    // The maximum number of pages in crawl mode.
     crawlMaxPages: 20,
 
     // Until we find something, request this many tiers at once.  Most searches have nothing in
     // the top few tiers.
     probeTiers: 6,
+
+    // Stop searching after this many search pages in a row only have hidden works.  This can happen if
+    // most works are hidden, and we don't want to load the whole search looking for something.
+    maxHiddenPages: 20,
+
+    // Report results once this many works are counted or a search page is finished, then at most
+    // once per updateInterval.
+    firstUpdateItems: 12,
+    updateInterval: 1500,
 });
 
 // Return the search for a tier.  Pixiv applies this to the whole search, even if it contains "or".
@@ -106,7 +83,7 @@ export function hasExactTags(workTags, search)
     return search.split(/[\s　]+/).every((tag) => tag == "" || tag.startsWith("-") || workTags.has(normalize(tag)));
 }
 
-// The ways to order works inside a block.
+// The ways to order works.
 export const rankModes = Object.freeze(["bookmarks", "day", "view"]);
 
 // Return the number to sort a work by.  Works with unknown counts are guessed from their tag.
@@ -153,6 +130,7 @@ export function getRankLabel({ bookmarkCount, viewCount, createDate }, { rank="b
     return bookmarkCount.toLocaleString();
 }
 
+
 export default class PopularitySort
 {
     constructor({
@@ -165,7 +143,7 @@ export default class PopularitySort
         // If true, load the whole regular search after the tiers, and not just tailMaxPages.
         loadWholeSearch=false,
 
-        // How to order works inside each block: one of rankModes.
+        // How to order works: one of rankModes.
         rank="bookmarks",
 
         // Load a search page: fetchPage({ tier, page, signal, retry }).  If tier is null, load the regular
@@ -181,24 +159,28 @@ export default class PopularitySort
         // }
         fetchPage,
 
-        // Look up bookmark counts: getCounts(works, { signal, onProgress }).  Returns a map from illust
-        // IDs to counts, with null for unknown counts.
+        // Look up bookmark counts: getCounts(works, { signal, onProgress, onCount }).  Returns a map from illust
+        // IDs to counts, with null for unknown counts.  It can call onCount(illustId, count) as each count is
+        // available, so results can be shown sooner.
         getCounts,
 
         // Return the number of views for an illust ID, after it's been returned by getCounts.
         getViewCount=() => null,
 
-        // This is called with the works in a block before looking up their bookmark counts, not including
-        // ones that probably don't have enough bookmarks.
-        onBlockGathered=() => { },
-
-        // Return the number of works that getCounts would have to make requests for.
-        countUncached=async(works) => works.length,
+        // If bookmark counts can't be requested right now, return the time they can be, otherwise null.
+        // Once we have something to show, we wait instead of searching more pages that we can't count.
+        getCountsPausedUntil=() => null,
 
         // This is called with { type, ... } when there's something to tell the user.
         onStatus=() => { },
 
         now=() => Date.now(),
+
+        // sleep(ms, { signal }) rejects if signal is aborted.
+        sleep=(ms, { signal }={}) => new Promise((resolve, reject) => {
+            let timer = setTimeout(resolve, ms);
+            signal?.addEventListener("abort", () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+        }),
 
         config={},
     })
@@ -207,14 +189,14 @@ export default class PopularitySort
         this._fetchPage = fetchPage;
         this._getCounts = getCounts;
         this._getViewCount = getViewCount;
+        this._getCountsPausedUntil = getCountsPausedUntil;
         this._rank = rank;
         this._now = now;
-        this._countUncached = countUncached;
-        this._onBlockGathered = onBlockGathered;
+        this._sleep = sleep;
         this._onStatus = onStatus;
         this._mode = mode;
 
-        let { tiers, minBookmarks, blockPages, fullTierMaxPages, tailBlockPages, tailMaxPages, crawlBlockPages, crawlMaxPages } = this._config;
+        let { tiers, minBookmarks, tailMaxPages, crawlMaxPages } = this._config;
 
         // The list of searches to load, in order.
         this._sources = [];
@@ -223,18 +205,19 @@ export default class PopularitySort
         {
             // Works often have more bookmarks than their tag says, so include tiers a bit below the minimum.
             for(let tier of tiers.filter((tier) => tier >= minBookmarks / 2))
-                this._sources.push({ tier, blockPages, fullMaxPages: fullTierMaxPages, maxPages: Infinity });
+                this._sources.push({ tier, maxPages: Infinity });
         }
 
         if(mode == "crawl")
-            this._sources.push({ tier: null, blockPages: crawlBlockPages, fullMaxPages: crawlBlockPages, maxPages: crawlMaxPages });
+            this._sources.push({ tier: null, maxPages: crawlMaxPages });
         else if(loadWholeSearch)
-            this._sources.push({ tier: null, blockPages: tailBlockPages, fullMaxPages: fullTierMaxPages, maxPages: Infinity });
+            this._sources.push({ tier: null, maxPages: Infinity });
         else if(tailMaxPages > 0)
-            this._sources.push({ tier: null, blockPages: tailBlockPages, fullMaxPages: tailBlockPages, maxPages: tailMaxPages });
+            this._sources.push({ tier: null, maxPages: tailMaxPages });
 
-        // The next page to load, and the number of pages in that source if we know it.
-        this._position = { sourceIdx: 0, page: 1, lastPage: null };
+        // The next page to load, the number of pages in that source if we know it, and the number of empty
+        // pages in a row we've seen in it.
+        this._position = { sourceIdx: 0, page: 1, lastPage: null, emptyPages: 0 };
 
         // True if we've found any works in tiers.
         this._foundTiers = false;
@@ -242,59 +225,117 @@ export default class PopularitySort
         // True if we've checked the size of the search.  See _checkSearchSize.
         this._checkedSearchSize = false;
 
-        // Illust IDs that we've already returned.
-        this._seen = new Set();
+        // True once we've counted the popular works in the regular search.  See _getPopularWorks.
+        this._countedPopularWorks = false;
 
-        // Search pages that have been requested but not used yet.
+        // True once we've tried works with unknown counts again.
+        this._retriedUnknownCounts = false;
+
+        // The number of search pages in a row that only had hidden works.
+        this._hiddenPages = 0;
+
+        // In crawl mode, the date of the oldest work we've looked at, and whether we stopped before the end.
+        this._oldestDate = null;
+        this._reachedMaxPages = false;
+
+        // Every work that's been counted, by illust ID, and the same works sorted.  _sorted is null if it
+        // needs to be sorted again.
+        this._works = new Map();
+        this._sorted = null;
+
+        // Search pages that have been requested.
         this._pages = new Map();
 
-        this._lastBlock = Promise.resolve();
+        // Reporting results.  See _report.
+        this._onUpdate = null;
+        this._changed = false;
+        this._reportedAny = false;
+        this._lastReportAt = null;
+
+        this._finished = false;
+        this._lastRun = Promise.resolve();
     }
 
-    // Return the next block of works: [{ illustId, mediaId, createDate, bookmarkCount, viewCount }].
-    // Return null if there are no more.
-    //
-    // If this throws an exception or is aborted, calling it again will retry the same block.
-    nextBlock({ signal=null }={})
+    // Return true if everything has been found and counted.
+    get finished() { return this._finished; }
+
+    // Return every work that's been counted so far, best first: [{ illustId, mediaId, createDate, tier,
+    // bookmarkCount, viewCount }].  Works with unknown counts are ranked by their tag.
+    get works()
     {
-        // Only load one block at a time.
-        let result = this._lastBlock.then(() => this._nextBlock({ signal }));
-        this._lastBlock = result.catch(() => { });
+        if(this._sorted == null)
+        {
+            // If we couldn't get a count, we don't know if it has enough bookmarks, so don't hide it.
+            let { minBookmarks } = this._config;
+            let works = [...this._works.values()].filter(({ bookmarkCount }) => bookmarkCount == null || bookmarkCount >= minBookmarks);
+
+            // Put newer works first if they're the same.
+            let now = this._now();
+            let sortKeys = new Map(works.map((work) => [work, getRankValue(work, { rank: this._rank, now })]));
+            works.sort((lhs, rhs) => sortKeys.get(rhs) - sortKeys.get(lhs) || Number(rhs.illustId) - Number(lhs.illustId));
+            this._sorted = works;
+        }
+
+        return this._sorted;
+    }
+
+    // Find and count everything.  onUpdate(works, { finished }) is called with this.works as results come
+    // in, and once more when we're finished.  This returns when everything has been counted.
+    //
+    // If this throws an exception or is aborted, calling it again continues where it stopped.
+    run({ signal=null, onUpdate=() => { } }={})
+    {
+        // Only run once at a time.
+        let result = this._lastRun.then(() => this._run({ signal, onUpdate }));
+        this._lastRun = result.catch(() => { });
         return result;
     }
 
-    async _nextBlock({ signal })
+    async _run({ signal, onUpdate })
     {
-        for(let emptyBlocks = 0; emptyBlocks < this._config.maxEmptyBlocks; ++emptyBlocks)
+        this._onUpdate = onUpdate;
+        try {
+            signal?.throwIfAborted();
+            if(!this._finished)
+                await this._runInner({ signal });
+
+            this._report({ force: true });
+        } finally {
+            this._onUpdate = null;
+        }
+    }
+
+    async _runInner({ signal })
+    {
+        if(this._mode == "hybrid" && !this._checkedSearchSize)
+            await this._checkSearchSize({ signal });
+
+        // The regular search includes a few popular works, which are often missing users入り tags.
+        if(!this._countedPopularWorks)
         {
-            signal?.throwIfAborted();
-
-            if(this._mode == "hybrid" && !this._checkedSearchSize)
-                await this._checkSearchSize({ signal });
-
-            let block = await this._gatherBlock({ signal });
-            if(block == null)
-                return null;
-
-            let works = await this._sortBlock(block, { signal });
-            signal?.throwIfAborted();
-
-            // Now that the block is finished, move past it.
-            this._position = block.nextPosition;
-            for(let { illustId } of [...block.works, ...works])
-                this._seen.add(illustId);
-
-            // In crawl mode, say how far back we've searched, unless that's everything.
-            if(this._mode == "crawl" && (this._position.lastPage != null || block.reachedMaxPages))
-                this._onStatus({ type: "coverage", oldestDate: block.oldestDate });
-
-            // If everything in the block was a duplicate or hidden, keep going.
-            if(works.length > 0)
-                return works;
+            let popularWorks = await this._getPopularWorks({ signal });
+            await this._countWorks(popularWorks.filter(({ hidden, illustId }) => !hidden && !this._works.has(illustId)), { signal });
+            this._countedPopularWorks = true;
         }
 
-        this._onStatus({ type: "gave-up" });
-        return null;
+        while(this._position.sourceIdx < this._sources.length)
+            await this._loadNextPage({ signal });
+
+        // Try works whose counts we couldn't get once more, in case it was a temporary problem.  If counts
+        // are paused, _waitForCounts does this when they continue.
+        if(!this._retriedUnknownCounts)
+        {
+            if(!await this._waitForCounts({ signal }))
+                await this._countUnknownWorks({ signal });
+            this._retriedUnknownCounts = true;
+        }
+
+        // In crawl mode, say how far back we've searched, unless that's everything.
+        if(this._mode == "crawl" && this._reachedMaxPages && this._oldestDate != null)
+            this._onStatus({ type: "coverage", oldestDate: this._oldestDate });
+
+        this._finished = true;
+        this._changed = true;
     }
 
     // Use the size of the regular search to decide what to load.
@@ -312,183 +353,171 @@ export default class PopularitySort
         let tail = this._sources.find(({ tier }) => tier == null);
         if(lastPage <= exactMaxPages)
         {
-            this._sources = [{ tier: null, blockPages: lastPage, fullMaxPages: lastPage, maxPages: lastPage }];
+            this._sources = [{ tier: null, maxPages: lastPage }];
             this._usingTiers = false;
         }
         else if(tail != null && lastPage <= smallMaxPages)
             tail.maxPages = Math.max(tail.maxPages, lastPage);
     }
 
-    // Load search pages for the next block.  This doesn't change our position.
-    async _gatherBlock({ signal })
+    // Load the next search page and count its works, then move past it.
+    async _loadNextPage({ signal })
     {
-        let { sourceIdx, page, lastPage } = this._position;
-        let works = new Map();
+        let { sourceIdx, page, lastPage, emptyPages } = this._position;
+        let source = this._sources[sourceIdx];
 
-        // The sources in this block, not including empty tiers.
-        let sources = [];
-        let pagesLoaded = 0;
-        let oldestDate = null;
-        let reachedMaxPages = false;
-        let limitBlock = this._config.limitFirstBlocks && this._seen.size < this._config.minFastBlockItems;
+        if(page == 1 && source.tier == null && this._usingTiers && !this._foundTiers)
+            this._onStatus({ type: "no-tiers" });
+        if(page == 1 && !this._foundTiers)
+            this._probeTiers(sourceIdx, { signal });
 
-        while(sourceIdx < this._sources.length)
+        // Don't search for more if we can't count what we find.
+        await this._waitForCounts({ signal });
+
+        this._onStatus({ type: "searching", tier: source.tier });
+        let result = await this._getPageWithRetry({ tier: source.tier, page, lastPage, signal });
+
+        // Empty results don't always say how many pages there are, so don't let this decrease.
+        lastPage = Math.max(lastPage ?? 1, result.lastPage || 1);
+        let reachedMaxPages = lastPage > source.maxPages;
+        lastPage = Math.min(lastPage, source.maxPages);
+
+        if(result.works.length == 0)
         {
-            let source = this._sources[sourceIdx];
+            // Skip a single empty page.  If there are more, assume this is the end.
+            if(++emptyPages == 2)
+                lastPage = page;
+        }
+        else
+        {
+            emptyPages = 0;
+            if(source.tier != null)
+                this._foundTiers = true;
 
-            // Don't combine tiers with the regular search, or sorted tiers with unsorted ones.
-            if(sources.length > 0 && (source.tier == null || this._isSorted(source) != this._isSorted(sources[0])))
-                break;
-
-            if(source.tier == null && this._usingTiers && !this._foundTiers && page == 1)
-                this._onStatus({ type: "no-tiers" });
-
-            this._onStatus({ type: "searching", tier: source.tier });
-
-            if(!this._foundTiers && page == 1)
-                this._probeTiers(sourceIdx, { signal });
-
-            if(await this._wouldDelayBlock(source, page, works, { signal }))
-                break;
-
-            let endPage = null;
-            let emptyPages = 0;
-            let sourceIsEmpty = true;
-            for( ; endPage == null || page <= endPage; ++page)
+            if(source.tier == null)
             {
-                let result = await this._getPageWithRetry({ tier: source.tier, page, lastPage, signal });
-
-                // Empty results don't always say how many pages there are, so don't let this decrease.
-                lastPage = Math.max(lastPage ?? 1, result.lastPage || 1);
-                reachedMaxPages = lastPage > source.maxPages;
-                lastPage = Math.min(lastPage, source.maxPages);
-
-                if(endPage == null)
-                {
-                    let loadAll = page == 1 && lastPage <= source.fullMaxPages;
-                    endPage = loadAll? lastPage:Math.min(page + source.blockPages - 1, lastPage);
-                }
-
-                if(result.works.length == 0)
-                {
-                    // Skip a single empty page.  If there are more, assume this is the end.
-                    if(++emptyPages == 2)
-                        endPage = lastPage = page;
-                    continue;
-                }
-
-                // If this page would make one of the first blocks slow, leave it for the next block.  Always sort
-                // very small searches completely.
-                let limitPages = limitBlock && (source.tier != null || lastPage > this._config.exactMaxPages);
-                if(limitPages && await this._wouldDelayBlock(source, page, works, { signal }))
-                    break;
-
-                pagesLoaded++;
-                emptyPages = 0;
-                sourceIsEmpty = false;
-                oldestDate = result.works[result.works.length-1].createDate;
-                if(source.tier != null)
-                    this._foundTiers = true;
-
-                for(let work of result.works)
-                {
-                    if(!work.hidden && !this._seen.has(work.illustId) && !works.has(work.illustId))
-                        works.set(work.illustId, { ...work, tier: source.tier });
-                }
-
-                // If it's already slow, don't wait for another page.
-                if(limitPages && this._isSorted(source) &&
-                    await this._countUncached([...works.values()]) > this._config.maxBlockCounts)
-                    endPage = page;
+                this._oldestDate = result.works[result.works.length-1].createDate;
+                this._reachedMaxPages = reachedMaxPages;
             }
 
-            // Always include the regular search, since we may have popular works to add to it.
-            if(!sourceIsEmpty || source.tier == null)
-                sources.push(source);
+            let visible = result.works.filter(({ hidden }) => !hidden);
+            this._hiddenPages = visible.length == 0? this._hiddenPages + 1:0;
 
-            // Stop if there's more left in this source.
-            if(page <= lastPage)
-                break;
+            // Count works that we haven't seen yet.  A work can be listed more than once.
+            let newWorks = new Map();
+            for(let work of visible)
+            {
+                if(!this._works.has(work.illustId))
+                    newWorks.set(work.illustId, { ...work, tier: source.tier });
+            }
 
-            sourceIdx++;
-            page = 1;
-            lastPage = null;
-
-            if(works.size >= this._config.minBlockItems || pagesLoaded >= this._config.maxBlockSearchPages)
-                break;
+            await this._countWorks([...newWorks.values()], { signal });
         }
 
-        if(sources.length == 0)
-            return null;
+        // Now that this page is finished, move past it.
+        if(page < lastPage)
+            this._position = { sourceIdx, page: page + 1, lastPage, emptyPages };
+        else
+            this._position = { sourceIdx: sourceIdx + 1, page: 1, lastPage: null, emptyPages: 0 };
 
-        return {
-            works: [...works.values()],
-            sources,
-            oldestDate,
-            reachedMaxPages,
-            nextPosition: { sourceIdx, page, lastPage },
+        // Stop if everything we're finding is hidden.
+        if(this._hiddenPages >= this._config.maxHiddenPages)
+        {
+            this._onStatus({ type: "gave-up" });
+            this._position = { sourceIdx: this._sources.length, page: 1, lastPage: null, emptyPages: 0 };
+        }
+
+        this._report({ pageFinished: true });
+    }
+
+    // Look up counts for works, and add them to the results.  If a work was already counted, it's replaced.
+    async _countWorks(works, { signal })
+    {
+        if(works.length == 0)
+            return;
+
+        let waiting = new Map(works.map((work) => [work.illustId, work]));
+        let addCount = (illustId, bookmarkCount) =>
+        {
+            let work = waiting.get(illustId);
+            if(work == null)
+                return;
+
+            waiting.delete(illustId);
+            this._works.set(illustId, {
+                ...work,
+                bookmarkCount: bookmarkCount ?? null,
+                viewCount: this._getViewCount(illustId) ?? null,
+            });
+            this._sorted = null;
+            this._changed = true;
+            this._report();
         };
-    }
 
-    // Return true if adding a page from source to a block would take too long.  It's better to show something
-    // quickly, and put the page in its own block.
-    async _wouldDelayBlock(source, page, works, { signal })
-    {
-        if(works.size < this._config.minFastBlockItems || !this._isSorted(source))
-            return false;
-
-        let { works: newWorks } = await this._getPage({ tier: source.tier, page, signal });
-        newWorks = newWorks.filter(({ illustId, hidden }) => !hidden && !works.has(illustId));
-        if(newWorks.length == 0)
-            return false;
-
-        return await this._countUncached([...works.values(), ...newWorks]) > this._config.maxBlockCounts;
-    }
-
-    async _sortBlock({ works, sources }, { signal })
-    {
-        // We'll probably leave out works that are tagged below the minimum.
-        let { minBookmarks } = this._config;
-        this._onBlockGathered(works.filter(({ tier }) => minBookmarks == 0 || tier >= minBookmarks));
-
-        // If this block isn't sorted, leave it in search order.
-        if(!this._isSorted(sources[0]))
-            return works.map((work) => ({ ...work, bookmarkCount: null, viewCount: null }));
-
-        let popularWorks = await this._getPopularWorks({ signal });
-        let blockIds = new Set(works.map(({ illustId }) => illustId));
-        popularWorks = popularWorks.filter(({ illustId, hidden }) => !hidden && !this._seen.has(illustId) && !blockIds.has(illustId));
-
-        let tiers = sources.map(({ tier }) => tier);
-        let counts = await this._getCounts([...works, ...popularWorks], {
+        let counts = await this._getCounts(works, {
             signal,
-            onProgress: (progress) => this._onStatus({ type: "counting", tiers, ...progress }),
+            onCount: addCount,
+            onProgress: ({ cooldownUntil }) => this._onStatus({
+                type: "counting",
+                counted: this._works.size,
+                found: this._works.size + waiting.size,
+                cooldownUntil,
+            }),
         });
+        signal?.throwIfAborted();
 
-        // Only include popular works if they belong in this block.  If they don't, they'll
-        // be included in a later one.
-        let lowestTier = sources[sources.length-1].tier ?? 0;
-        popularWorks = popularWorks.filter(({ illustId }) => counts.get(illustId) >= lowestTier);
-
-        works = [...works, ...popularWorks].map((work) => ({
-            ...work,
-            bookmarkCount: counts.get(work.illustId) ?? null,
-            viewCount: this._getViewCount(work.illustId) ?? null,
-        }));
-
-        // If we couldn't get a count, we don't know if it has enough bookmarks, so don't hide it.
-        works = works.filter(({ bookmarkCount }) => bookmarkCount == null || bookmarkCount >= minBookmarks);
-
-        // Put newer works first if they're the same.
-        let now = this._now();
-        let sortKeys = new Map(works.map((work) => [work, getRankValue(work, { rank: this._rank, now })]));
-        works.sort((lhs, rhs) => sortKeys.get(rhs) - sortKeys.get(lhs) || Number(rhs.illustId) - Number(lhs.illustId));
-        return works;
+        // Add anything that wasn't reported with onCount.
+        for(let illustId of [...waiting.keys()])
+            addCount(illustId, counts.get(illustId));
     }
 
-    _isSorted({ tier })
+    // Call onUpdate if anything has changed.  Unless force is true, this waits for a few works or the end of
+    // a search page the first time, and then waits for updateInterval between updates.
+    _report({ force=false, pageFinished=false }={})
     {
-        return tier == null || tier >= this._config.exactMinTier;
+        if(!this._changed && !force)
+            return;
+
+        let now = this._now();
+        if(!force)
+        {
+            if(!this._reportedAny && !pageFinished && this._works.size < this._config.firstUpdateItems)
+                return;
+            if(this._reportedAny && now - this._lastReportAt < this._config.updateInterval)
+                return;
+        }
+
+        this._changed = false;
+        this._reportedAny = true;
+        this._lastReportAt = now;
+        this._onUpdate?.(this.works, { finished: this._finished });
+    }
+
+    // If bookmark counts are paused, report what we have and wait until they aren't, then count the works
+    // we couldn't count while they were paused.  Return true if we waited.
+    //
+    // If we have nothing to show yet, don't wait, so results are shown right away, ranked by their tags.
+    async _waitForCounts({ signal })
+    {
+        let pausedUntil = this._getCountsPausedUntil();
+        if(pausedUntil == null || this._works.size == 0)
+            return false;
+
+        this._report({ force: this._changed });
+        this._onStatus({ type: "paused", until: pausedUntil });
+
+        // Some sleep functions don't notice if signal was already aborted.
+        signal?.throwIfAborted();
+        await this._sleep(Math.max(0, pausedUntil - this._now()), { signal });
+        await this._countUnknownWorks({ signal });
+        return true;
+    }
+
+    // Try to count works whose counts we don't have.
+    async _countUnknownWorks({ signal })
+    {
+        let unknown = [...this._works.values()].filter(({ bookmarkCount }) => bookmarkCount == null);
+        await this._countWorks(unknown, { signal });
     }
 
     // The regular search includes a few popular works.  These are useful since they're often
@@ -498,15 +527,11 @@ export default class PopularitySort
         if(!this._usingTiers)
             return [];
 
-        if(this._popularWorks == null)
-        {
-            let { popularWorks } = await this._getPage({ tier: null, page: 1, signal });
+        let { popularWorks } = await this._getPage({ tier: null, page: 1, signal });
 
-            // Works can be listed more than once.
-            let worksById = new Map((popularWorks ?? []).map((work) => [work.illustId, work]));
-            this._popularWorks = [...worksById.values()];
-        }
-        return this._popularWorks;
+        // Works can be listed more than once.
+        let worksById = new Map((popularWorks ?? []).map((work) => [work.illustId, { ...work, tier: null }]));
+        return [...worksById.values()];
     }
 
     // Start loading the next few tiers.
@@ -515,7 +540,7 @@ export default class PopularitySort
         for(let { tier } of this._sources.slice(sourceIdx, sourceIdx + this._config.probeTiers))
         {
             if(tier != null)
-                this._getPage({ tier, page: 1, signal });
+                this._getPage({ tier, page: 1, signal }).catch(() => { });
         }
     }
 

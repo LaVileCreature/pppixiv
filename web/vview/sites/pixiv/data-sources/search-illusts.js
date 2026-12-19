@@ -82,9 +82,6 @@ export default class DataSource_Search extends DataSource
     // supported by our popularity sort.
     get _hideBookmarked() { return this.args.hash.get("hide-bookmarked") == "1"; }
 
-    // Likewise for works the user has already viewed.
-    get _hideSeen() { return this.args.hash.get("hide-seen") == "1"; }
-
     get hasNoResults()
     {
         // Don't display "No Results" while we're still waiting for the user to enter a tag.
@@ -105,6 +102,9 @@ export default class DataSource_Search extends DataSource
 
         // Refresh our title when translations are toggled.
         ppixiv.settings.addEventListener("disable-translations", this.cacheSearchTitle);
+
+        // If we were sorting by popularity, continue where we stopped.
+        this._popularityPages?.start();
     }
 
     shutdown()
@@ -114,7 +114,7 @@ export default class DataSource_Search extends DataSource
         this.interruptLoading();
     }
 
-    // Stop any popularity sort that's in progress.  If the page is needed later it'll be loaded again.
+    // Stop any popularity sort that's in progress.  It continues when the search is shown again.
     interruptLoading()
     {
         this._popularityPages?.interrupt();
@@ -124,9 +124,6 @@ export default class DataSource_Search extends DataSource
     {
         _popularitySearchCache.clear();
     }
-
-    // Each page of our popularity sort can take several seconds to load.
-    get preloadDistance() { return this._popularityMode != null? 15:0; }
 
     cacheSearchTitle = async() =>
     {
@@ -177,7 +174,7 @@ export default class DataSource_Search extends DataSource
         if(this._popularityMode != null)
         {
             this._popularityPages ??= this._createPopularityPages();
-            return await this._popularityPages.loadPage();
+            return await this._popularityPages.loadPage(page);
         }
 
         let { url, args, excludedTags } = this._getSearchRequest({ tags, page });
@@ -227,7 +224,7 @@ export default class DataSource_Search extends DataSource
         return getSearchResults(result, { excludedTags });
     }
 
-    // Create our own popularity sort.  Each page is one sorted block.
+    // Create our own popularity sort.  It sorts in the background, and pages are filled in as works are counted.
     _createPopularityPages()
     {
         let mode = this._popularityMode;
@@ -247,10 +244,8 @@ export default class DataSource_Search extends DataSource
             },
             fetchPage: (args) => this._fetchPopularityPage(args),
 
-            // Changes to these don't affect blocks that are already loaded, so works don't disappear.
-            isHidden: ({ illustId, bookmarkData }) =>
-                (this._hideBookmarked && bookmarkData != null) ||
-                (this._hideSeen && ppixiv.seenWorks.has(illustId)),
+            // Changes to this don't affect works that are already loaded, so works don't disappear.
+            isHidden: ({ bookmarkData }) => this._hideBookmarked && bookmarkData != null,
         });
 
         if(mode == "hybrid" && unsupportedReason == "title-search")
@@ -425,7 +420,6 @@ class UI extends Widget
                     ${ helpers.createBoxLink({label: "Time",    classes: ["time-ago-button"] }) }
                     ${ helpers.createBoxLink({label: "Hide AI",    popup: "Show or hide AI works",   dataType: "hide-ai" }) }
                     ${ helpers.createBoxLink({label: "Hide bookmarked", popup: "Show or hide works you've bookmarked", dataType: "hide-bookmarked" }) }
-                    ${ helpers.createBoxLink({label: "Hide seen", popup: "Show or hide works you've viewed", dataType: "hide-seen" }) }
                     ${ helpers.createBoxLink({label: "Reset", popup: "Clear all search options", classes: ["reset-search"] }) }
                 </div>
             </div>
@@ -518,13 +512,6 @@ class UI extends Widget
             fields: {"#hide-bookmarked": "1"},
         });
         this.root.querySelector(`[data-type='hide-bookmarked']`).hidden = !usingPopularitySort;
-
-        dataSource.setItem(this.root, {
-            type: "hide-seen",
-            toggle: true,
-            fields: {"#hide-seen": "1"},
-        });
-        this.root.querySelector(`[data-type='hide-seen']`).hidden = !usingPopularitySort || !ppixiv.settings.get("remember_seen_works");
 
         // Hide "Hide AI" if the user's global setting hides it.  This API doesn't really
         // make sense, it would be a lot cleaner if the global setting just set the default.
@@ -697,7 +684,6 @@ class UI extends Widget
                 args.hash.delete("popsort");
                 args.hash.delete("rank");
                 args.hash.delete("hide-bookmarked");
-                args.hash.delete("hide-seen");
                 if(!ppixiv.pixivInfo.premium)
                 {
                     args.query.delete("blt");

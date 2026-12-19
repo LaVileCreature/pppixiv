@@ -396,9 +396,6 @@ export default class ScreenIllust extends Screen
         if(helpers.mediaId.isLocal(mediaId))
             ppixiv.mediaCache.refreshMediaInfo(mediaId);
 
-        if(earlyIllustData != null)
-            this._rememberSeen(mediaId);
-
         // Tell the preloader about the current image.
         ImagePreloader.singleton.setCurrentImage(mediaId);
 
@@ -426,10 +423,6 @@ export default class ScreenIllust extends Screen
                 // we're telling it that we don't need to load anything.
                 ImagePreloader.singleton.setSpeculativeImage(newMediaId);
             })();
-
-            // If the next page of results will take a long time to load, start before we reach the end.
-            if(this.latestNavigationDirectionDown)
-                this.dataSource?.preloadNextPage(mediaId);
         }
         else
         {
@@ -485,21 +478,6 @@ export default class ScreenIllust extends Screen
 
         // Refresh the UI now that we have a new viewer.
         this.refreshUi();
-    }
-
-    // Remember that the user has seen this work once they've looked at it for a moment.
-    async _rememberSeen(mediaId)
-    {
-        let { type, id } = helpers.mediaId.parse(mediaId);
-        if(type != "illust" || id == this._lastSeenIllustId)
-            return;
-
-        await helpers.other.sleep(1000);
-        if(!this._active || this.currentMediaId != mediaId)
-            return;
-
-        this._lastSeenIllustId = id;
-        ppixiv.seenWorks.add(id);
     }
 
     // Take the current viewer out of the screen.  It'll still be active and in the document.

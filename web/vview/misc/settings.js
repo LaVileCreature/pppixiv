@@ -49,7 +49,6 @@ export default class Settings extends EventTarget
         this.configure("show_ai_icon", { defaultValue: true });
         this.configure("hide_ai_works", { defaultValue: false });
         this.configure("hide_muted_works", { defaultValue: false });
-        this.configure("remember_seen_works", { defaultValue: true });
         this.configure("hotkey_modifier", { defaultValue: "auto" });
 
         // Default to aspect ratio thumbs unless we're on a phone.

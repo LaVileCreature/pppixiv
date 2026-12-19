@@ -47,8 +47,13 @@ export default class DataSources_Artist extends DataSource
     // Return true if we're sorting by bookmarks.  This is in the hash, so it's not sent to Pixiv.
     get _sortByPopularity() { return this.args.hash.get("order") == "popular"; }
 
-    // Each page of our popularity sort can take several seconds to load.
-    get preloadDistance() { return this._sortByPopularity? 15:super.preloadDistance; }
+    startup()
+    {
+        super.startup();
+
+        // If we were sorting by popularity, continue where we stopped.
+        this._popularityPages?.start();
+    }
 
     shutdown()
     {
@@ -109,7 +114,7 @@ export default class DataSources_Artist extends DataSource
         if(this._sortByPopularity)
         {
             this._popularityPages ??= await this._createPopularityPages();
-            return await this._popularityPages.loadPage();
+            return await this._popularityPages.loadPage(page);
         }
 
         let args = new helpers.args(this.url);
@@ -187,7 +192,7 @@ export default class DataSources_Artist extends DataSource
     // Create our own popularity sort for this artist.  See popularity-sort.js.
     //
     // The artist's most popular works are usually tagged with "1000users入り" and so on, so we load those
-    // first.  The rest are sorted in blocks, newest first.
+    // first, then the rest of their works.  Everything is sorted together as bookmark counts come in.
     async _createPopularityPages()
     {
         const worksPerPage = 48, exactMaxPages = 2;

@@ -108,6 +108,13 @@ export default class IllustIdList
         this.mediaIdsByPage.set(page, mediaIds);
     };
 
+    // Replace all pages with a Map from page numbers to media IDs.  This is for data sources that change
+    // the order of results they've already returned.  Unlike addPage, this doesn't remove duplicates.
+    replaceAll(pages)
+    {
+        this.mediaIdsByPage = new Map(pages);
+    }
+
     // Return the page number mediaId is on and the index within the page.
     //
     // If checkFirstPage is true and mediaId isn't in the list, try the first page

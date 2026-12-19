@@ -341,8 +341,11 @@ export default class ViewerImages extends Viewer
         // loading earlier.  This is null for local images.
         let regularUrl = ppixiv.mobile? null:helpers.pixiv.getRegularImageUrl(previewUrl);
 
-        // Don't show low-res previews during slideshows.
-        if(this._slideshowMode)
+        // Don't show low-res previews during slideshows.  Also skip them if the regular image is already
+        // loaded, which happens when moving through the pages of a post.  We'll wait for the regular image
+        // instead.
+        let waitForRegularImage = this._slideshowMode || (regularUrl != null && ImagePreloader.singleton.isPreloaded(regularUrl, { succeeded: true }));
+        if(waitForRegularImage)
             previewUrl = null;
 
         // Set the image URLs.
@@ -411,8 +414,8 @@ export default class ViewerImages extends Viewer
             }
         }
 
-        // If we're in slideshow mode, we aren't using the preview image, so wait for the regular image.
-        if(this._slideshowMode && !imageReady)
+        // If we aren't using the preview image, wait for the regular image.
+        if(waitForRegularImage && !imageReady)
         {
             await regularImagePromise;
             signal.throwIfAborted();
@@ -422,7 +425,7 @@ export default class ViewerImages extends Viewer
         // already showing the regular image.
         if(imageReady)
             this._imageContainer.displayedImage = "main";
-        else if(this._imageContainer.displayedImage != "regular" && !this._slideshowMode)
+        else if(this._imageContainer.displayedImage != "regular" && !waitForRegularImage)
             this._imageContainer.displayedImage = "preview";
 
         // If we're still waiting for something to display in a slideshow, we'll do this once the main image
@@ -444,21 +447,20 @@ export default class ViewerImages extends Viewer
         if(url == null)
             return;
 
-        // Start loading the main image if we were waiting for smaller ones.  Do this even if they failed,
-        // and don't wait forever if one of them gets stuck.
+        // Start loading the main image if we were waiting for smaller ones.  This waits for the 1200x1200
+        // images of every page of the post.  Do this even if they failed, and don't wait forever if they
+        // get stuck.
         if(delayMainImage)
         {
-            let waitForSmallImages = async() => {
-                await helpers.other.waitForImageLoad(this._imageContainer.regularImage);
-
-                // If it failed during a slideshow, there's nothing on the screen, so don't wait for the others.
-                if(this._slideshowMode && this._imageContainer.displayedImage == null)
-                    return;
-
-                await ImagePreloader.singleton.waitForSmallImages({ signal });
-            };
-            await helpers.other.awaitWithTimeout(waitForSmallImages(), 15000);
+            await helpers.other.awaitWithTimeout(helpers.other.waitForImageLoad(this._imageContainer.regularImage), 15000);
             signal.throwIfAborted();
+
+            // If it failed during a slideshow, there's nothing on the screen, so don't wait for the others.
+            if(!this._slideshowMode || this._imageContainer.displayedImage != null)
+            {
+                await ImagePreloader.singleton.waitForSmallImages({ signal });
+                signal.throwIfAborted();
+            }
 
             // If we've already moved on and we're only waiting for the next image to be ready, don't slow it
             // down by loading this one.

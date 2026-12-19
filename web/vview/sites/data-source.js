@@ -83,34 +83,6 @@ export default class DataSource extends EventTarget
     // server should forget them.
     clearCachedRequests() { }
 
-    // If this isn't 0, start loading the next page when the user is viewing images and is this close to the
-    // end of the results.  This is for data sources that take a long time to load.
-    get preloadDistance() { return 0; }
-
-    // The user is viewing mediaId and moving forwards.  Load the next page early if needed.
-    preloadNextPage(mediaId)
-    {
-        if(this.preloadDistance == 0)
-            return;
-
-        let { page, idx } = this.idList.getPageForMediaId(mediaId);
-        if(page == null)
-            return;
-
-        // Count the results after this one.
-        let remaining = -idx - 1;
-        for(let [otherPage, mediaIds] of this.idList.mediaIdsByPage)
-        {
-            if(otherPage >= page)
-                remaining += mediaIds.length;
-        }
-
-        let nextPage = this.idList.getHighestLoadedPage() + 1;
-        if(remaining < this.preloadDistance && this.canLoadPage(nextPage) && !this.isPageLoadedOrLoading(nextPage) &&
-            !this.failedPages.has(nextPage))
-            this.loadPage(nextPage, { cause: "nearing the end" });
-    }
-
     // Return the URL to use to return to this search.  For most data sources, this is the URL
     // it was initialized with.
     get searchUrl() { return this.url; }

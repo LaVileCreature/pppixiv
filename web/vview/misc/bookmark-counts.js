@@ -199,12 +199,20 @@ export default class BookmarkCounts
     // If needViews is true, also request works if we only know their bookmark count.
     //
     // onProgress({ done, total, cooldownUntil }) is called as requests finish, and regularly while
-    // we're waiting for a rate limit.
-    async getMany(works, { signal=null, onProgress=() => { }, needViews=false }={})
+    // we're waiting for a rate limit.  onCount(illustId, count) is called with each result as soon as
+    // it's available, including cached ones.
+    async getMany(works, { signal=null, onProgress=() => { }, onCount=() => { }, needViews=false }={})
     {
         let results = new Map();
         let queue = await this._loadCached(works, results, { needViews });
         signal?.throwIfAborted();
+
+        let queued = new Set(queue.map(({ illustId }) => illustId));
+        for(let [illustId, count] of results)
+        {
+            if(!queued.has(illustId))
+                onCount(illustId, count);
+        }
 
         let total = works.length;
         let done = total - queue.length;
@@ -239,6 +247,7 @@ export default class BookmarkCounts
                 results.set(illustId, entry?.bookmarkCount ?? results.get(illustId) ?? null);
                 if(entry != null)
                     unsaved[illustId] = entry;
+                onCount(illustId, results.get(illustId));
 
                 ++done;
                 reportProgress();

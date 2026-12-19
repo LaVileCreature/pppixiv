@@ -6,7 +6,6 @@ import { parseWebUrl, resolvePixivLink } from '../web/vview/util/web-url.js';
 import { requiredForFollows } from '../web/vview/util/recaptcha.js';
 import { changeSearchTag, hasExcludedTags, splitExcludedTags } from '../web/vview/misc/search-tags.js';
 import { downloadFiles } from '../web/vview/misc/download-files.js';
-import SeenWorks from '../web/vview/misc/seen-works.js';
 import NewWorks, { getSearchKey } from '../web/vview/misc/new-works.js';
 
 const { getSearchRequest, getSearchResults } = await import('../web/vview/sites/pixiv/search-request.js');
@@ -98,52 +97,6 @@ test("excluded tags in exact searches", () => {
 
     // Pixiv does this for other searches.
     assert.deepEqual(getSearchRequest(search("a -b", "tag"), { tags: "a -b", page: 1 }).excludedTags, []);
-});
-
-test("seen works are remembered, and old ones are forgotten", async() => {
-    const day = 24*60*60*1000;
-    let now = 1000*day, enabled = true;
-    let storage = makeStorage({ 1: now - 10*day, 2: now - 400*day });
-    let seen = new SeenWorks({ storage, now: () => now, isEnabled: () => enabled });
-    let changes = [];
-    seen.addEventListener("changed", (e) => changes.push(e.illustId));
-
-    let adding = seen.add("3");
-    await seen.loaded;
-    await adding;
-    assert.ok(seen.has("1") && !seen.has("2") && seen.has("3"));
-    assert.deepEqual([...storage.data.keys()], ["1", "3"]);
-    assert.ok(changes.includes("3"));
-
-    // Nothing is seen or stored if this is turned off.
-    enabled = false;
-    await seen.add("4");
-    assert.ok(!seen.has("1"));
-    enabled = true;
-    assert.ok(seen.has("1") && !seen.has("4"));
-
-    await seen.clear();
-    assert.equal(seen.size, 0);
-    assert.equal(storage.data.size, 0);
-});
-
-test("seen works are shared between tabs", async() => {
-    let channels = [];
-    let makeChannel = () => {
-        let channel = new EventTarget();
-        channel.postMessage = (data) => {
-            for(let other of channels)
-                if(other != channel)
-                    other.dispatchEvent(Object.assign(new Event("message"), { data }));
-        };
-        channels.push(channel);
-        return channel;
-    };
-    let [a, b] = [0, 1].map(() => new SeenWorks({ storage: makeStorage(), channel: makeChannel() }));
-    await a.add("1");
-    assert.ok(b.has("1"));
-    await b.clear();
-    assert.ok(!a.has("1"));
 });
 
 test("new works since the last visit", async() => {

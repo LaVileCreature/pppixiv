@@ -1,5 +1,5 @@
-// This connects PopularitySort to a data source.  It looks up bookmark counts, shows progress, and
-// returns each sorted block as a page of results.
+// This connects PopularitySort to a data source.  It sorts in the background, shows progress, and updates
+// the data source's results as works are counted.
 import KeyStorage from '/vview/misc/key-storage.js';
 import BookmarkCounts from '/vview/misc/bookmark-counts.js';
 import PopularitySort, { getRankLabel, rankModes } from '/vview/sites/pixiv/data-sources/popularity-sort.js';
@@ -30,7 +30,7 @@ function getBookmarkCounts()
     return _bookmarkCounts;
 }
 
-// Return the way the user wants to order works inside blocks.  This is in the hash, so it's not sent
+// Return the way the user wants to order works.  This is in the hash, so it's not sent
 // to Pixiv.
 function getRank(dataSource)
 {
@@ -53,6 +53,9 @@ export function setupRankDropdown(dataSource, button)
     }]);
 }
 
+// The number of works in each page of results.  These aren't Pixiv's pages, so this can be anything.
+const worksPerPage = 60;
+
 export default class PopularityPages
 {
     constructor({
@@ -72,76 +75,202 @@ export default class PopularityPages
         this._dataSource = dataSource;
         this._isHidden = isHidden;
         this._abort = new AbortController();
-        this._works = new Map();
         this._rank = getRank(dataSource);
+
+        // The sorted results so far, and the same works by media ID.
+        this._works = [];
+        this._worksByMediaId = new Map();
+
+        // The sort that's running in the background, as { signal }, or null if it isn't running.
+        this._running = null;
+
+        // If sorting stopped with an error, the error.
+        this._error = null;
+
+        // Functions to call when results change, or sorting stops.
+        this._listeners = new Set();
+
+        // What we're searching for, for progress messages.
+        this._searching = null;
+
+        // A status that changes the message shown when sorting finishes.  See _showStatus.
+        this._finishedStatus = null;
 
         // Pixiv added view counts later, so some saved counts don't have them.
         let needViews = this._rank == "view";
 
+        let bookmarkCounts = getBookmarkCounts();
         this._sort = new PopularitySort({
             ...sortOptions,
             rank: this._rank,
             fetchPage: async(args) => {
                 let { mediaIds, popularMediaIds=[], lastPage } = await fetchPage(args);
-                await ppixiv.seenWorks.loaded;
                 return {
                     works: this._getWorks(mediaIds),
                     popularWorks: this._getWorks(popularMediaIds),
                     lastPage,
                 };
             },
-            getCounts: (works, options) => getBookmarkCounts().getMany(works, { ...options, needViews }),
-            countUncached: (works) => getBookmarkCounts().countUncached(works, { needViews }),
-            getViewCount: (illustId) => getBookmarkCounts().getViewCount(illustId),
-            onBlockGathered: (works) => this._preloadThumbnails(works),
+            getCounts: (works, options) => bookmarkCounts.getMany(works, { ...options, needViews }),
+            getViewCount: (illustId) => bookmarkCounts.getViewCount(illustId),
+            getCountsPausedUntil: () => bookmarkCounts.pausedUntil,
             onStatus: (status) => this._showStatus(status),
+            sleep: (ms, options) => helpers.other.sleep(ms, options),
         });
     }
 
-    // Stop any loading that's in progress.  If the page is needed later, it'll continue where it was.
+    // Start sorting in the background, or continue where we stopped.  This keeps going until everything is
+    // sorted or interrupt() is called.
+    start()
+    {
+        if(this._sort.finished || this._running != null)
+            return;
+
+        let { signal } = this._abort;
+        let running = this._running = { signal };
+        this._error = null;
+
+        (async() => {
+            try {
+                await this._sort.run({ signal, onUpdate: (works) => this._update(works) });
+            } catch(e) {
+                if(!signal.aborted)
+                {
+                    console.error("Popularity sort stopped:", e);
+                    this._error = e;
+
+                    // If nothing is waiting for results, say why sorting stopped.  Otherwise, the error is
+                    // shown when the page fails.
+                    if(this._listeners.size == 0)
+                        this.showMessage(`Sorting stopped: ${e.message ?? e}`);
+                }
+            } finally {
+                if(this._running == running)
+                    this._running = null;
+                if(this._running == null)
+                    this._hideProgress();
+                this._notify();
+            }
+        })();
+    }
+
+    // Stop sorting.  start() continues where it was.
     interrupt()
     {
         this._abort.abort();
         this._abort = new AbortController();
+        this._running = null;
+        this._hideProgress();
     }
 
-    // Load the next block, and return it as a data source result.
-    async loadPage()
+    // Return a page of sorted results.  If there aren't enough works for this page yet, wait for them.
+    // The last page isn't empty until everything is sorted.
+    async loadPage(page)
     {
+        this.start();
+
         let { signal } = this._abort;
-        try {
-            let works = await this._sort.nextBlock({ signal });
+        let start = (page-1) * worksPerPage;
+        while(this._works.length <= start && !this._sort.finished)
+        {
+            if(this._error != null)
+                throw this._error;
 
-            // If requests are paused, always say so, even if there's nothing to show.
-            let pausedUntil = getBookmarkCounts().pausedUntil;
-            if(pausedUntil != null)
-            {
-                let time = new Date(pausedUntil).toLocaleTimeString();
-                this.showMessage(`Pixiv is limiting requests.  Bookmark counts are paused until ${time}.`);
-            }
-
-            if(works == null)
-                return;
-
-            for(let work of works)
-                this._works.set(work.mediaId, work);
-
-            return { mediaIds: works.map(({ mediaId }) => mediaId) };
-        } catch(e) {
             // If we were interrupted, make sure this is an AbortError, so the page is loaded again if it's
-            // needed later.  PopularitySort will continue with the same block.
+            // needed later.
             signal.throwIfAborted();
-            throw e;
-        } finally {
-            this._hideProgress();
+            if(this._running == null)
+                this.start();
+
+            await this._waitForChange(signal);
         }
+
+        return { mediaIds: this._works.slice(start, start + worksPerPage).map(({ mediaId }) => mediaId) };
     }
 
     // Return the text to show on a thumbnail, or null if there isn't any.
     getThumbnailLabel(mediaId)
     {
-        let work = this._works.get(mediaId);
+        let work = this._worksByMediaId.get(mediaId);
         return work && getRankLabel(work, { rank: this._rank });
+    }
+
+    // Wait until results change, sorting stops, or signal is aborted.
+    _waitForChange(signal)
+    {
+        return new Promise((resolve) => {
+            let done = () => {
+                this._listeners.delete(done);
+                signal.removeEventListener("abort", done);
+                resolve();
+            };
+            this._listeners.add(done);
+            signal.addEventListener("abort", done, { once: true });
+        });
+    }
+
+    _notify()
+    {
+        for(let listener of [...this._listeners])
+            listener();
+    }
+
+    // PopularitySort has new results.
+    _update(works)
+    {
+        this._works = works;
+        this._worksByMediaId = new Map(works.map((work) => [work.mediaId, work]));
+
+        if(this._sort.finished)
+        {
+            this._hideProgress();
+
+            let { type, oldestDate } = this._finishedStatus ?? { };
+            let count = works.length.toLocaleString();
+            if(type == "coverage")
+                this.showMessage(`Sorted ${count} works back to ${new Date(oldestDate).toLocaleDateString()}`);
+            else if(type == "gave-up")
+                this.showMessage(`Sorted ${count} works.  Stopped searching, since all of the recent results were hidden by filters.`);
+            else
+                this.showMessage(`Sorted all ${count} works`);
+        }
+
+        this._updateDataSource();
+        this._notify();
+    }
+
+    // Replace the pages the data source has loaded with the new order.  Pages it hasn't loaded yet are added
+    // by loadPage.
+    _updateDataSource()
+    {
+        let dataSource = this._dataSource;
+        let { idList } = dataSource;
+        let lastPage = idList.getHighestLoadedPage();
+        if(lastPage == 0)
+            return;
+
+        let mediaIds = this._works.map(({ mediaId }) => mediaId);
+
+        // DataSource.addPage adds the work the user opened to the first page if it isn't in the results.  If it
+        // still isn't, keep it, so the user can still move to other works from it.
+        let initialMediaId = dataSource.getUrlMediaId(dataSource.args);
+        if(initialMediaId != null)
+            initialMediaId = helpers.mediaId.getMediaIdForPage(initialMediaId, 0);
+        if(initialMediaId != null && !this._worksByMediaId.has(initialMediaId) && idList.getPageForMediaId(initialMediaId).page != null)
+            mediaIds.unshift(initialMediaId);
+
+        let previousMediaIds = idList.getAllMediaIds();
+        let pages = new Map();
+        for(let page = 1; page <= lastPage; ++page)
+            pages.set(page, mediaIds.slice((page-1) * worksPerPage, page * worksPerPage));
+        idList.replaceAll(pages);
+
+        if(helpers.other.arrayEqual(previousMediaIds, idList.getAllMediaIds()))
+            return;
+
+        let e = new Event("results-changed");
+        e.previousMediaIds = previousMediaIds;
+        dataSource.dispatchEvent(e);
     }
 
     // Get works for PopularitySort from media info that's already registered.
@@ -171,55 +300,41 @@ export default class PopularityPages
         return works;
     }
 
-    // Start loading thumbnails for a block while we're looking up its bookmark counts, so they're ready
-    // when it's displayed.
-    _preloadThumbnails(works)
-    {
-        // If the user is viewing an image, don't slow it down.
-        if(!this._dataSource.active || ppixiv.app.getDisplayedScreen() != "search")
-            return;
-
-        let { signal } = this._abort;
-        for(let { mediaId } of works)
-        {
-            let url = ppixiv.mediaCache.getMediaInfoSync(mediaId, { full: false })?.previewUrls[0];
-            if(url == null)
-                continue;
-
-            let img = document.createElement("img");
-            img.src = url;
-
-            // This cancels the image if the search is interrupted.
-            helpers.other.waitForImageLoad(img, signal);
-        }
-    }
-
-    _showStatus({ type, tier, tiers, done, total, cooldownUntil, oldestDate })
+    _showStatus({ type, tier, counted, cooldownUntil, until, oldestDate })
     {
         if(type == "no-tiers")
             this.showMessage("No works are tagged as popular.  Sorting recent works instead.");
-        else if(type == "coverage")
-            this.showMessage(`Sorted works back to ${new Date(oldestDate).toLocaleDateString()}`);
-        else if(type == "gave-up")
-            this.showMessage("Stopped searching, since all of the recent results were hidden by filters");
-        else if(type == "searching")
-            this._showProgress(tier? `Searching ${tier}+ bookmarks...`:"Searching recent works...");
-        else if(type == "counting" && cooldownUntil != null)
+        else if(type == "coverage" || type == "gave-up")
         {
-            let time = new Date(cooldownUntil).toLocaleTimeString();
-            this._showProgress(`Waiting for Pixiv until ${time}: ${done} / ${total}`);
+            // These are shown when sorting finishes.
+            this._finishedStatus = { type, oldestDate };
         }
-        else if(type == "counting" && done < total)
+        else if(type == "paused")
         {
-            let label = tiers[0] == null? "recent works":`${tiers[tiers.length-1]}+ bookmarks`;
-            this._showProgress(`Sorting ${label}: ${done} / ${total}`);
+            // Keep showing this while we wait.
+            let time = new Date(until).toLocaleTimeString();
+            this._nextProgressAt = 0;
+            this._showProgress(`Pixiv is limiting requests.  Bookmark counts are paused until ${time}.`);
+        }
+        else if(type == "searching")
+        {
+            this._searching = tier? `${tier.toLocaleString()}+ bookmarks`:"recent works";
+            this._showProgress(`Searching ${this._searching}...`);
+        }
+        else if(type == "counting")
+        {
+            let label = `${counted.toLocaleString()} counted`;
+            if(cooldownUntil != null)
+                this._showProgress(`Waiting for Pixiv until ${new Date(cooldownUntil).toLocaleTimeString()}: ${label}`);
+            else
+                this._showProgress(`Sorting ${this._searching ?? "works"}: ${label}`);
         }
     }
 
     // Show a regular message.
     showMessage(message)
     {
-        if(this._dataSource.active)
+        if(this._dataSource.active && ppixiv.app.getDisplayedScreen() == "search")
             ppixiv.message.show(message);
     }
 

@@ -6,6 +6,7 @@ import { getUrlForMediaId } from '/vview/misc/media-ids.js'
 import PointerListener from '/vview/actors/pointer-listener.js';
 import StopAnimationAfter from '/vview/actors/stop-animation-after.js';
 import LocalAPI from '/vview/misc/local-api.js';
+import ImagePreloader from '/vview/misc/image-preloader.js';
 import { helpers, GuardedRunner } from '/vview/misc/helpers.js';
 
 // This is the logic for SearchView's grid display.  
@@ -343,9 +344,24 @@ export default class SearchView extends Widget
         ppixiv.settings.addEventListener("show_ai_icon", () => this.refreshAllBookmarkIcons(), this._signal);
         ppixiv.settings.addEventListener("hide_ai_works", () => this.refreshAfterMuteChange(), this._signal);
         ppixiv.settings.addEventListener("hide_muted_works", () => this.refreshAfterMuteChange(), this._signal);
-        ppixiv.settings.addEventListener("remember_seen_works", () => this._refreshSeen(), this._signal);
-        ppixiv.seenWorks.addEventListener("changed", (e) => this._refreshSeen(e.illustId), this._signal);
         ppixiv.muting.addEventListener("mutes-changed", () => this.refreshAfterMuteChange(), this._signal);
+
+        // While an image is being viewed, thumbnail images wait until it's finished loading.  See _setThumbImage.
+        this._pendingThumbImages = new Set();
+        this._waitingForViewer = false;
+        ImagePreloader.singleton.addEventListener("idle", () => this._loadPendingThumbImages(), this._signal);
+        ImagePreloader.singleton.addEventListener("busy", () => {
+            if(!this._active && !ppixiv.mobile)
+                this._pauseThumbImages();
+        }, this._signal);
+
+        // True if the data source reordered its results while we weren't active.  See _dataSourceResultsChanged.
+        this._resultsChangedWhileInactive = false;
+
+        // The number of works sorted above the visible thumbnails that we haven't told the user about yet, and
+        // when we last told them.
+        this._worksAddedAbove = 0;
+        this._lastWorksAddedAboveMessageAt = null;
 
         this.updateFromSettings();
     }
@@ -429,7 +445,10 @@ export default class SearchView extends Widget
 
             // Remove listeners from the old data source.
             if(this.dataSource != null)
+            {
                 this.dataSource.removeEventListener("updated", this.dataSourceUpdated);
+                this.dataSource.removeEventListener("results-changed", this._dataSourceResultsChanged);
+            }
 
             this._clearThumbs();
 
@@ -438,11 +457,14 @@ export default class SearchView extends Widget
             this._pagesWithThumbs = null;
             this._maxHiddenPages = 3;
             this._stoppedAtHiddenPages = false;
+            this._resultsChangedWhileInactive = false;
+            this._worksAddedAbove = 0;
 
             this.dataSource = dataSource;
 
             // Listen to the data source loading new pages, so we can refresh the list.
             this.dataSource.addEventListener("updated", this.dataSourceUpdated);
+            this.dataSource.addEventListener("results-changed", this._dataSourceResultsChanged);
 
             // Set the header now if it's already known.
             this.refreshHeader();
@@ -467,11 +489,14 @@ export default class SearchView extends Widget
         let args = helpers.args.location;
         let scrollMediaId = args.state.scroll?.scrollPosition?.mediaId;
 
-        // Create the initial thumbnails.
+        // Create the initial thumbnails.  If the results were reordered while we were hidden, start over
+        // around the target.
         this.refreshImages({
             cause: "initial",
             targetMediaId: targetMediaId ?? scrollMediaId,
+            purge: this._resultsChangedWhileInactive,
         });
+        this._resultsChangedWhileInactive = false;
 
         // If a media ID to display was given, try to scroll to it.  Otherwise try to restore the
         // previous scroll position around scrollMediaId.
@@ -669,6 +694,7 @@ export default class SearchView extends Widget
     async activate()
     {
         this._active = true;
+        this._loadPendingThumbImages();
 
         // If nothing's focused, focus the search so keyboard navigation works.  Don't do this if
         // we already have focus, so we don't steal focus from things like the tag search dropdown
@@ -679,6 +705,10 @@ export default class SearchView extends Widget
 
         // Wait until the load started by the most recent call to setDataSource finishes.
         await this._setDataSourceRunner.promise;
+
+        // If the results were reordered while we were hidden and setDataSource didn't handle it, do it now.
+        if(this._active && this._resultsChangedWhileInactive)
+            this._refreshChangedResults();
     }
 
     deactivate()
@@ -688,6 +718,89 @@ export default class SearchView extends Widget
 
         this._active = false;
         this.stopPulsingThumbnail();
+
+        // We're probably about to view an image.  Let it load first.
+        if(!ppixiv.mobile)
+        {
+            this._waitingForViewer = true;
+            this._pauseThumbImages();
+        }
+    }
+
+    // Return true if thumbnail images should wait to load.  This is true while an image is being viewed,
+    // until there's nothing left for it to load.  On mobile, thumbnails are always loaded, since they're
+    // used when animating back to the search.
+    get _deferThumbImages()
+    {
+        return !ppixiv.mobile && !this._active && (this._waitingForViewer || !ImagePreloader.singleton.idle);
+    }
+
+    // Set a thumbnail's image, or remember it for later if _deferThumbImages is true.  If mediaId is
+    // set, the thumbnail is registered with ExtraCache once it starts loading.
+    _setThumbImage(thumb, url, { mediaId=null }={})
+    {
+        if(thumb.getAttribute("src") == url)
+            return;
+
+        this._pendingThumbImages.delete(thumb);
+        delete thumb.dataset.pendingSrc;
+        delete thumb.dataset.pendingMediaId;
+
+        if(this._deferThumbImages)
+        {
+            thumb.removeAttribute("src");
+            thumb.dataset.pendingSrc = url;
+            if(mediaId != null)
+                thumb.dataset.pendingMediaId = mediaId;
+            this._pendingThumbImages.add(thumb);
+            return;
+        }
+
+        thumb.src = url;
+        if(mediaId != null)
+            ppixiv.extraCache.registerLoadingThumbnail(mediaId, thumb);
+    }
+
+    // Stop thumbnail images that are still loading, and load them later.  Removing the src cancels the
+    // request, and doesn't fire any events, so anything waiting for the image keeps waiting.
+    _pauseThumbImages()
+    {
+        for(let element of Object.values(this.thumbs))
+        {
+            let thumb = element.querySelector(".thumb");
+            if(thumb == null || !thumb.getAttribute("src") || thumb.complete)
+                continue;
+
+            thumb.dataset.pendingSrc = thumb.src;
+            thumb.removeAttribute("src");
+            this._pendingThumbImages.add(thumb);
+        }
+    }
+
+    // Load thumbnail images that were waiting, if they don't need to wait anymore.
+    _loadPendingThumbImages()
+    {
+        if(!this._active && !ImagePreloader.singleton.idle)
+            return;
+
+        this._waitingForViewer = false;
+
+        let pending = [...this._pendingThumbImages];
+        this._pendingThumbImages.clear();
+        for(let thumb of pending)
+        {
+            let { pendingSrc, pendingMediaId } = thumb.dataset;
+            delete thumb.dataset.pendingSrc;
+            delete thumb.dataset.pendingMediaId;
+
+            // Skip thumbnails that have been removed.
+            if(pendingSrc == null || !thumb.isConnected)
+                continue;
+
+            thumb.src = pendingSrc;
+            if(pendingMediaId != null)
+                ppixiv.extraCache.registerLoadingThumbnail(pendingMediaId, thumb);
+        }
     }
 
     // Schedule storing the scroll position, resetting the timer if it's already running.
@@ -733,6 +846,71 @@ export default class SearchView extends Widget
     {
         this.refreshHeader();
         this._refreshLoadStatus();
+    }
+
+    // The data source changed results it had already returned.  This happens while sorting by popularity, as
+    // works are added and the list is sorted again.
+    _dataSourceResultsChanged = (e) =>
+    {
+        // Don't rebuild the list behind an image.  Do it when the search is shown again.
+        if(!this._active)
+        {
+            this._resultsChangedWhileInactive = true;
+            return;
+        }
+
+        this._refreshChangedResults({ previousMediaIds: e.previousMediaIds });
+    }
+
+    // Refresh after the data source changed its results.  If the thumbnails we're showing are in a different
+    // order, start over, keeping the first visible thumbnail in the same place.  If we're at the top, stay at
+    // the top, so new results that are sorted first are visible.
+    _refreshChangedResults({ previousMediaIds=null }={})
+    {
+        this._resultsChangedWhileInactive = false;
+
+        // If the thumbnails we have are still in the same order, refresh normally.  This adds anything new at
+        // the end.
+        let { allMediaIds } = this.getDataSourceMediaIds();
+        let currentMediaIds = Object.keys(this.thumbs);
+        let firstIdx = allMediaIds.indexOf(currentMediaIds[0]);
+        if(firstIdx != -1 && helpers.other.arrayEqual(allMediaIds.slice(firstIdx, firstIdx + currentMediaIds.length), currentMediaIds))
+        {
+            this.refreshImages({ cause: "results-changed" });
+            return;
+        }
+
+        let firstVisibleMediaId = this.saveScrollPosition()?.mediaId;
+        let atTop = firstVisibleMediaId == null || this.scrollContainer.scrollTop < 50;
+        if(atTop)
+        {
+            this.refreshImages({ cause: "results-changed", purge: true, targetMediaId: allMediaIds[0] });
+            this.scrollContainer.scrollTop = 0;
+            return;
+        }
+
+        this.refreshImages({ cause: "results-changed", purge: true, targetMediaId: firstVisibleMediaId });
+
+        // Tell the user if works were sorted above where they are.  This happens often while sorting, so
+        // add them up and say so at most every few seconds.
+        if(previousMediaIds == null)
+            return;
+
+        let mediaId = helpers.mediaId.getMediaIdFirstPage(firstVisibleMediaId);
+        let oldIdx = previousMediaIds.indexOf(mediaId);
+        let newIdx = this.dataSource.idList.getAllMediaIds().indexOf(mediaId);
+        if(oldIdx == -1 || newIdx <= oldIdx)
+            return;
+
+        this._worksAddedAbove += newIdx - oldIdx;
+        let now = Date.now();
+        if(this._lastWorksAddedAboveMessageAt != null && now - this._lastWorksAddedAboveMessageAt < 5000)
+            return;
+
+        let count = this._worksAddedAbove;
+        this._worksAddedAbove = 0;
+        this._lastWorksAddedAboveMessageAt = now;
+        ppixiv.message.show(`${count.toLocaleString()} more ${count == 1? "work was":"works were"} sorted above this point`);
     }
 
     // Return all media IDs currently loaded in the data source, and the page
@@ -1256,7 +1434,7 @@ export default class SearchView extends Widget
             }
             
             let thumb = element.querySelector(".thumb");
-            thumb.src = quickUserData.profileImageUrl;
+            this._setThumbImage(thumb, quickUserData.profileImageUrl);
 
             let label = element.querySelector(".thumbnail-label");
             label.hidden = false;
@@ -1286,7 +1464,7 @@ export default class SearchView extends Widget
         {
             // The image will be obscured, but we still shouldn't load the image the user blocked (which
             // is something Pixiv does wrong).  Load the user profile image instead.
-            thumb.src = ppixiv.mediaCache.getProfilePictureUrl(info.userId);
+            this._setThumbImage(thumb, ppixiv.mediaCache.getProfilePictureUrl(info.userId));
             element.classList.add("muted");
 
             let mutedLabel = element.querySelector(".muted-label");
@@ -1303,12 +1481,10 @@ export default class SearchView extends Widget
         }
         else
         {
-            thumb.src = url;
+            // Let ExtraCache know about this image, so we'll learn the image's aspect ratio.
+            this._setThumbImage(thumb, url, { mediaId });
             element.classList.remove("muted");
             LocalAPI.thumbnailWasLoaded(url);
-
-            // Let ExtraCache know about this image, so we'll learn the image's aspect ratio.
-            ppixiv.extraCache.registerLoadingThumbnail(mediaId, thumb);
 
             // Try to set up the aspect ratio.
             this.thumbImageLoadFinished(element, { cause: "setup" });
@@ -1349,7 +1525,7 @@ export default class SearchView extends Widget
         link.style.borderBottomColor = `hsl(${illustId}deg 50% 50%)`;
 
         this.refreshBookmarkIcon(element);
-        this._refreshSeenThumb(element);
+        this._refreshNewWorkMark(element);
 
         // Set the label.  This is only actually shown in following views.
         let label = element.querySelector(".thumbnail-label");
@@ -1854,27 +2030,12 @@ export default class SearchView extends Widget
         }
     }
 
-    // Dim thumbnails for works the user has already viewed.
-    _refreshSeenThumb(element)
+    // Mark works posted since the last visit.
+    _refreshNewWorkMark(element)
     {
-        // The manga view shows pages from a single work.
         let { type, id } = helpers.mediaId.parse(element.dataset.id);
-        let seen = type == "illust" && this.dataSource?.name != "manga" && ppixiv.seenWorks.has(id);
-        helpers.html.setClass(element, "seen", seen);
-
-        // Mark works posted since the last visit until the user views them.
-        let isNew = type == "illust" && !seen && !!this.dataSource?.isNewWork(id);
+        let isNew = type == "illust" && !!this.dataSource?.isNewWork(id);
         element.querySelector(".new-work").hidden = !isNew;
-    }
-
-    // Refresh thumbnails for a work, or all thumbnails if illustId is null.
-    _refreshSeen(illustId=null)
-    {
-        for(let element of this.getLoadedThumbs())
-        {
-            if(illustId == null || helpers.mediaId.parse(element.dataset.id).id == illustId)
-                this._refreshSeenThumb(element);
-        }
     }
 
     // If the data source gives us a URL to use as a header image, update it.
