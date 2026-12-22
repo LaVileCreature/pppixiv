@@ -95,7 +95,7 @@ export function getUrlWithoutLanguage(url)
 export function splitSearchTags(search)
 {
     // Replace full-width spaces with regular spaces.  Pixiv treats this as a delimiter.
-    search = search.replace("　", " ");
+    search = search.replaceAll("　", " ");
 
     // Remove repeated spaces.
     search = search.replace(/ +/g, " ");

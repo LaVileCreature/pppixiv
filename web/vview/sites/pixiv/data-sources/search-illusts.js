@@ -678,15 +678,15 @@ class UI extends Widget
 
                 let tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
                 let lastWeek = new Date(); lastWeek.setDate(lastWeek.getDate() - 7);
-                let lastMonth = new Date(); lastMonth.setMonth(lastMonth.getMonth() - 1);
-                let lastYear = new Date(); lastYear.setFullYear(lastYear.getFullYear() - 1);
+                let lastMonth = helpers.other.addMonths(new Date(), -1);
+                let lastYear = helpers.other.addMonths(new Date(), -12);
                 setDateFilter("time-week", lastWeek, tomorrow);
                 setDateFilter("time-month", lastMonth, tomorrow);
                 setDateFilter("time-year", lastYear, tomorrow);
                 for(let yearsAgo = 1; yearsAgo <= 7; ++yearsAgo)
                 {
-                    let startYear = new Date(); startYear.setFullYear(startYear.getFullYear() - yearsAgo - 1);
-                    let endYear = new Date(); endYear.setFullYear(endYear.getFullYear() - yearsAgo);
+                    let startYear = helpers.other.addMonths(new Date(), -(yearsAgo + 1)*12);
+                    let endYear = helpers.other.addMonths(new Date(), -yearsAgo*12);
                     setDateFilter("time-years-ago-" + yearsAgo, startYear, endYear);
                 }
 

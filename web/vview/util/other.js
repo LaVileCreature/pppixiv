@@ -496,6 +496,18 @@ export function isPhone()
     return Math.min(window.innerWidth, window.innerHeight) < 500;
 }
 
+// Return a copy of date moved by a number of months, which can be negative.  If the resulting month is shorter,
+// use its last day, so a month before March 31st is in February and not in March.
+export function addMonths(date, months)
+{
+    let result = new Date(date);
+    result.setDate(1);
+    result.setMonth(result.getMonth() + months);
+    let daysInMonth = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate();
+    result.setDate(Math.min(date.getDate(), daysInMonth));
+    return result;
+}
+
 // Given a URLSearchParams, return a new URLSearchParams with keys sorted alphabetically.
 export function sortQueryParameters(search)
 {

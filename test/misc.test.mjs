@@ -8,6 +8,8 @@ import { changeSearchTag, hasExcludedTags, splitExcludedTags } from '../web/vvie
 import { downloadFiles } from '../web/vview/misc/download-files.js';
 import NewWorks, { getSearchKey } from '../web/vview/misc/new-works.js';
 
+const { splitSearchTags } = await import('../web/vview/util/pixiv.js');
+const { addMonths } = await import('../web/vview/util/other.js');
 const { getSearchRequest, getSearchResults, getSearchUrlWithoutFilters } =
     await import('../web/vview/sites/pixiv/search-request.js');
 const { default: EncodeMKV } = await import('../web/vview/misc/encode-mkv.js');
@@ -107,6 +109,18 @@ test("resetting a search only keeps the tags", () => {
     let hash = "#ppixiv?popsort=hybrid&rank=rate&hide-bookmarked=1";
     let url = getSearchUrlWithoutFilters(`https://www.pixiv.net/search?q=a%20-b${filters}${hash}`);
     assert.equal(url.href, "https://www.pixiv.net/search?s_mode=tag&type=artwork&q=a+-b#ppixiv");
+});
+
+test("full-width spaces separate search tags", () => {
+    assert.deepEqual(splitSearchTags("a　b　c d"), ["a", "b", "c", "d"]);
+});
+
+test("adding months", () => {
+    let addMonthsTo = (year, month, day, months) => addMonths(new Date(year, month - 1, day), months).toDateString();
+    assert.equal(addMonthsTo(2026, 3, 31, -1), "Sat Feb 28 2026");
+    assert.equal(addMonthsTo(2028, 2, 29, -12), "Sun Feb 28 2027");
+    assert.equal(addMonthsTo(2026, 1, 15, -1), "Mon Dec 15 2025");
+    assert.equal(addMonthsTo(2026, 12, 31, 2), "Sun Feb 28 2027");
 });
 
 test("new works since the last visit", async() => {
