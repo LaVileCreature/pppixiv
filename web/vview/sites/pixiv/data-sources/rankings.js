@@ -1,8 +1,8 @@
 // /ranking.php
 //
-// This one has an API, and also formats the first page of results into the page.
-// They have completely different formats, and the page is updated dynamically (unlike
-// the pages we scrape), so we ignore the page for this one and just use the API.
+// This one has an API, and the page also includes the first page of results in the same format, so we don't
+// need a request for it if this is the page we were loaded on.  The page is updated dynamically (unlike the
+// pages we scrape), so we ignore the rest of it.
 //
 // An exception is that we load the previous and next days from the page.  This is better
 // than using our current date, since it makes sure we have the same view of time as
@@ -109,7 +109,8 @@ export default class DataSource_Rankings extends DataSource
         if(date)
             data.date = date;
 
-        let result = await helpers.pixivRequest.getOrThrow("/ranking.php", data);
+        let result = ppixiv.site.takePageRankings({ date, mode, content, page }) ??
+            await helpers.pixivRequest.getOrThrow("/ranking.php", data);
         let thisDate = result.date;
 
         let nextDate = result.next_date;

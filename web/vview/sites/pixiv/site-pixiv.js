@@ -176,10 +176,14 @@ export default class SitePixiv extends Site.Site
         if(nextData == null)
             return false;
 
-        nextData = JSON.parse(nextData.innerText);
+        nextData = JSON.parse(nextData.textContent);
         globalData = nextData.props.pageProps;
         if(globalData == null || globalData.gaUserData == null || !globalData.gaUserData.login)
             return false;
+
+        // The rankings page includes its first page of results.
+        if(doc == document && globalData.assign?.contents != null)
+            this._pageRankings = { data: globalData.assign, date: new URL(document.location).searchParams.get("date") };
 
         let state = JSON.parse(globalData.serverSerializedPreloadedState);
 
@@ -202,6 +206,19 @@ export default class SitePixiv extends Site.Site
         });
 
         return true;
+    }
+
+    // If the page we were loaded on includes these rankings, return them.  They're in the same format as
+    // /ranking.php?format=json.  This only returns them once, so refreshing makes a new request.
+    takePageRankings({ date, mode, content, page })
+    {
+        let rankings = this._pageRankings;
+        this._pageRankings = null;
+        if(rankings == null || rankings.date != date)
+            return null;
+
+        let { data } = rankings;
+        return data.mode == mode && data.content == content && data.page == page? data:null;
     }
 
     // This is called if we're on a page that didn't give us init data.  We'll load it from
