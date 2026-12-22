@@ -643,6 +643,24 @@ export default class App
         helpers.navigate(args, { addToHistory });
     }
 
+    // Go back from an image to where the user came from.  If it was opened in its own tab there's nothing to
+    // go back to, so show the artist's works instead.
+    leaveIllust()
+    {
+        if(ppixiv.phistory.canGoBack)
+        {
+            ppixiv.phistory.back();
+            return;
+        }
+
+        let mediaInfo = ppixiv.mediaCache.getMediaInfoSync(this.displayedMediaId, { full: false });
+        if(mediaInfo?.userId == null || ppixiv.native)
+            return;
+
+        let args = new helpers.args(`/users/${mediaInfo.userId}/artworks#ppixiv`, ppixiv.plocation);
+        helpers.navigate(args, { scrollToTop: true });
+    }
+
     // If we're viewing an image, return its viewer.  Otherwise, return null.
     getDisplayedViewer()
     {

@@ -136,6 +136,18 @@ export default class VirtualHistory
         return this.history.length;
     }
 
+    // Return true if back() will go to another page on this site.
+    get canGoBack()
+    {
+        if(this.virtualUrl)
+            return true;
+        if(this.permanent)
+            return this.history.length > 1;
+
+        // If the Navigation API isn't available, we can only tell if there's something to go back to.
+        return window.navigation?.canGoBack ?? window.history.length > 1;
+    }
+
     pushState(state, title, url)
     {
         url = new URL(url, document.location);

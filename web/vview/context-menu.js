@@ -850,7 +850,7 @@ export default class ContextMenu extends Widget
             // Escape when on the illust view backs out to the search:
             if(screenName == "illust")
             {
-                ppixiv.phistory.back();
+                ppixiv.app.leaveIllust();
                 return true;
             }
         }
