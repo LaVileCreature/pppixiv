@@ -95,6 +95,9 @@ export default class MediaInfo
     get likeCount() { return this._getInfo("likeCount"); }            set likeCount(value) { this._setInfo("likeCount", value); }
     get bookmarkCount() { return this._getInfo("bookmarkCount"); }    set bookmarkCount(value) { this._setInfo("bookmarkCount", value); }
 
+    // This is only available in full media info.
+    get viewCount() { return this._getInfo("viewCount", null); }
+
     // Editor info.
     get extraData() { return this._getInfo("extraData"); }            set extraData(value) { this._setInfo("extraData", value); }
 

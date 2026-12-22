@@ -124,6 +124,11 @@ test("known counts don't need a request", async() => {
     let results = await env.run(env.counts.getMany(makeWorks(2)));
     assert.deepEqual([...results.entries()], [["1", 0], ["2", 20]]);
     assert.equal(env.requests.length, 1);
+
+    env.advance(1000);
+    assert.equal(env.counts.getFetchedAt("1"), env.now());
+    assert.ok(env.counts.getFetchedAt("2") <= env.now() - 1000);
+    assert.equal(env.counts.getFetchedAt("3"), null);
 });
 
 test("deleted works are null and aren't retried", async() => {

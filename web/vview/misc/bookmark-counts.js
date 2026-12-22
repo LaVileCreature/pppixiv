@@ -202,6 +202,15 @@ export default class BookmarkCounts
         return this._getKnownCounts(illustId)?.viewCount ?? this._cache.get(illustId)?.viewCount ?? null;
     }
 
+    // Return the time that the count returned by getMany was requested, or null if we don't know.
+    getFetchedAt(illustId)
+    {
+        // If the user has viewed the work, it was loaded recently.
+        if(this._getKnownCounts(illustId)?.bookmarkCount != null)
+            return this._now();
+        return this._cache.get(illustId)?.fetchedAt ?? null;
+    }
+
     // Get bookmark counts for a list of { illustId, createDate }.  Return a map from illust IDs
     // to counts.  Counts that aren't available are null.
     //

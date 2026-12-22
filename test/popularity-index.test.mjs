@@ -279,6 +279,16 @@ test("updating only looks for new works, and counts old counts again", async() =
     assert.equal(recounted.length, new Set(recounted).size);
 });
 
+test("counts remember when they were requested", async() => {
+    let site = makeSite({ 1000: range(1, 2, (i) => i, 1500) }, {
+        progress: sourcesFor(1000),
+        getFetchedAt: (illustId) => illustId == "1"? 1234:null,
+    });
+    await site.indexer.run();
+    assert.equal(site.works.get("1").fetchedAt, 1234);
+    assert.ok(site.works.get("2").fetchedAt > 1234);
+});
+
 // Run PopularitySort with works from an index.
 async function sortWithIndex({ known, sources, searches, ...options })
 {

@@ -96,6 +96,7 @@ export default class PopularityIndexer
         // The same as PopularitySort.
         getCounts,
         getViewCount=() => null,
+        getFetchedAt=() => null,
         getCountsPausedUntil=() => null,
 
         // Wait until nothing more important is making requests.
@@ -119,6 +120,7 @@ export default class PopularityIndexer
         this._fetchPage = fetchPage;
         this._getCounts = getCounts;
         this._getViewCount = getViewCount;
+        this._getFetchedAt = getFetchedAt;
         this._getCountsPausedUntil = getCountsPausedUntil;
         this._waitForTurn = waitForTurn;
         this._save = save;
@@ -327,7 +329,9 @@ export default class PopularityIndexer
         {
             work.bookmarkCount = bookmarkCount;
             work.viewCount = this._getViewCount(work.illustId) ?? work.viewCount;
-            work.fetchedAt = this._now();
+
+            // The count may have been cached for a while already.
+            work.fetchedAt = this._getFetchedAt(work.illustId) ?? this._now();
         };
 
         while(works.length > 0)

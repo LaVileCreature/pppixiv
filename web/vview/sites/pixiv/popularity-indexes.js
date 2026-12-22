@@ -264,6 +264,7 @@ export default class PopularityIndexes
                 fetchPage: (args) => this._fetchPage(index, args),
                 getCounts: (works, options) => bookmarkCounts.getMany(works, { ...options, background: true }),
                 getViewCount: (illustId) => bookmarkCounts.getViewCount(illustId),
+                getFetchedAt: (illustId) => bookmarkCounts.getFetchedAt(illustId),
                 getCountsPausedUntil: () => bookmarkCounts.pausedUntil,
                 sleep: backgroundSleep,
                 waitForTurn: async({ signal }) => {
