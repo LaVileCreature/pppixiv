@@ -211,10 +211,11 @@ export default class VideoUI extends Widget
         this.timeChanged();
     }
 
+    // Show what clicking the button will do.
     pauseChanged()
     {
-        this.root.querySelector("[data-play='play']").style.display = !this.video.paused? "":"none";
-        this.root.querySelector("[data-play='pause']").style.display = this.video.paused? "":"none";
+        this.root.querySelector("[data-play='play']").style.display = this.video.paused? "":"none";
+        this.root.querySelector("[data-play='pause']").style.display = !this.video.paused? "":"none";
     }
 
     volumeChanged()
