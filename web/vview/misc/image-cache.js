@@ -99,8 +99,8 @@ export default class ImageCache
         this._queue = [];
         this._running = 0;
 
-        // URLs that should be downloaded before others.
-        this._importantUrls = new Set();
+        // url -> a set of functions that return the priority of an image, one for each get() that's waiting.
+        this._priorities = new Map();
 
         // The next batch of images to read from storage.  See _readStored.
         this._nextRead = null;
@@ -135,8 +135,9 @@ export default class ImageCache
     // Return a URL to display an image, downloading it if we don't have it.  This throws an exception if it
     // can't be downloaded.
     //
-    // If important is true, download this before images that are still waiting to start.
-    async get(url, { signal=null, important=false }={})
+    // Images with a higher priority are downloaded first.  If priority is a function, it's called when we're
+    // choosing what to download next, so it can change while the image is waiting.
+    async get(url, { signal=null, priority=0 }={})
     {
         signal?.throwIfAborted();
 
@@ -144,11 +145,25 @@ export default class ImageCache
         if(objectUrl != null)
             return objectUrl;
 
-        if(important)
-            this._importantUrls.add(url);
+        let getPriority = () => typeof priority == "function"? priority():priority;
+        let priorities = this._priorities.get(url) ?? new Set();
+        this._priorities.set(url, priorities);
+        priorities.add(getPriority);
+        try {
+            let { response } = await this._requests.get(url, ({ signal }) => this._load(url, { signal }), { signal });
+            return response;
+        } finally {
+            priorities.delete(getPriority);
+            if(priorities.size == 0 && this._priorities.get(url) == priorities)
+                this._priorities.delete(url);
+        }
+    }
 
-        let { response } = await this._requests.get(url, ({ signal }) => this._load(url, { signal }), { signal });
-        return response;
+    // If an image is needed by more than one thing, use the highest priority.
+    _getPriority(url)
+    {
+        let priorities = [...this._priorities.get(url) ?? []];
+        return Math.max(...priorities.map((getPriority) => getPriority()));
     }
 
     // Forget an image.
@@ -166,27 +181,23 @@ export default class ImageCache
 
     async _load(url, { signal })
     {
-        try {
-            let alternateUrl = this._getAlternateUrl(url);
-            let stored = [this._readStored(url)];
-            if(alternateUrl != null)
-                stored.push(this._readStored(alternateUrl));
-            stored = await Promise.all(stored);
-            signal.throwIfAborted();
+        let alternateUrl = this._getAlternateUrl(url);
+        let stored = [this._readStored(url)];
+        if(alternateUrl != null)
+            stored.push(this._readStored(alternateUrl));
+        stored = await Promise.all(stored);
+        signal.throwIfAborted();
 
-            let blob = stored[0] ?? stored[1];
-            if(blob == null)
-            {
-                blob = await this._download(url, { signal, alternateUrl });
+        let blob = stored[0] ?? stored[1];
+        if(blob == null)
+        {
+            blob = await this._download(url, { signal, alternateUrl });
 
-                // Don't wait for this, so it doesn't delay displaying the image.
-                this._store(url, blob);
-            }
-
-            return this._addToMemory(url, blob);
-        } finally {
-            this._importantUrls.delete(url);
+            // Don't wait for this, so it doesn't delay displaying the image.
+            this._store(url, blob);
         }
+
+        return this._addToMemory(url, blob);
     }
 
     _addToMemory(url, blob)
@@ -310,8 +321,10 @@ export default class ImageCache
     {
         while(this._running < this._config.concurrency && this._queue.length > 0)
         {
-            let idx = this._queue.findIndex(({ url }) => this._importantUrls.has(url));
-            let [entry] = this._queue.splice(Math.max(idx, 0), 1);
+            // If several images have the same priority, start the one that's been waiting the longest.
+            let priorities = this._queue.map(({ url }) => this._getPriority(url));
+            let idx = priorities.indexOf(Math.max(...priorities));
+            let [entry] = this._queue.splice(idx, 1);
             this._running++;
             entry.start();
         }

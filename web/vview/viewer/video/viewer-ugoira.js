@@ -1,6 +1,6 @@
 import ViewerVideoBase from '/vview/viewer/video/viewer-video-base.js';
 import ZipImagePlayer from '/vview/widgets/zip-image-player.js';
-import { setLowResImage } from '/vview/misc/low-res-images.js';
+import { setLowResImage, ImagePriority } from '/vview/misc/low-res-images.js';
 import { helpers, OpenWidgets } from '/vview/misc/helpers.js';
 
 export default class ViewerUgoira extends ViewerVideoBase
@@ -181,7 +181,7 @@ export default class ViewerUgoira extends ViewerVideoBase
         img.style.objectFit = "contain";
         if(url == null)
             img.src = helpers.other.blankImage;
-        this._previewImageLoaded = setLowResImage(img, url, { important: true });
+        this._previewImageLoaded = setLowResImage(img, url, { priority: ImagePriority.viewing });
         this.videoContainer.appendChild(img);
         this.previewImage = img;
 

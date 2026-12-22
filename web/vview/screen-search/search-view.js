@@ -7,7 +7,7 @@ import PointerListener from '/vview/actors/pointer-listener.js';
 import StopAnimationAfter from '/vview/actors/stop-animation-after.js';
 import LocalAPI from '/vview/misc/local-api.js';
 import ImagePreloader from '/vview/misc/image-preloader.js';
-import { setLowResImage, getLowResImageUrl } from '/vview/misc/low-res-images.js';
+import { setLowResImage, getLowResImageUrl, ImagePriority } from '/vview/misc/low-res-images.js';
 import { helpers, GuardedRunner } from '/vview/misc/helpers.js';
 
 // This is the logic for SearchView's grid display.  
@@ -317,8 +317,23 @@ export default class SearchView extends Widget
             },
         });
 
-        // Create IntersectionObservers for thumbs that are fully onscreen and nearly onscreen.
+        // Create IntersectionObservers for thumbs that are onscreen and nearly onscreen.
         this.intersectionObservers = [];
+
+        // Load images for these thumbs first.
+        this._onscreenThumbs = new Set();
+        this.intersectionObservers.push(new IntersectionObserver((entries) => {
+            for(let { target, isIntersecting } of entries)
+            {
+                if(isIntersecting)
+                    this._onscreenThumbs.add(target);
+                else
+                    this._onscreenThumbs.delete(target);
+            }
+        }, {
+            root: this.scrollContainer,
+        }));
+
         this.intersectionObservers.push(new IntersectionObserver((entries) => {
             for(let entry of entries)
                 helpers.html.setDataSet(entry.target.dataset, "nearby", entry.isIntersecting);
@@ -759,7 +774,16 @@ export default class SearchView extends Widget
 
     _loadThumbImage(thumb, { url, mediaId })
     {
-        let loaded = setLowResImage(thumb, url);
+        // The user may scroll while this is waiting, so check this when we choose what to load next.
+        let element = thumb.closest(".thumbnail-box");
+        let priority = () =>
+        {
+            if(this._onscreenThumbs.has(element))
+                return ImagePriority.onscreen;
+            return element?.dataset.nearby? ImagePriority.nearby:ImagePriority.other;
+        };
+
+        let loaded = setLowResImage(thumb, url, { priority });
 
         let image = { url, mediaId };
         this._loadingThumbImages.set(thumb, image);
@@ -1262,6 +1286,7 @@ export default class SearchView extends Widget
         }
 
         this.thumbs = {};
+        this._onscreenThumbs.clear();
         this.grid.clear();
 
         // Stop loading images for these thumbnails.  We may be about to create the same ones again, so wait

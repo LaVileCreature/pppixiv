@@ -59,6 +59,18 @@ class ImageStorage extends KeyStorage
     }
 }
 
+// Priorities for setLowResImage.
+export const ImagePriority = Object.freeze({
+    other: 0,
+
+    // Thumbnails that are near the part of a search that's on screen, and ones that are on screen.
+    nearby: 1,
+    onscreen: 2,
+
+    // The image being viewed.
+    viewing: 3,
+});
+
 let _imageCache = null;
 function getImageCache()
 {
@@ -96,8 +108,8 @@ let _images = new WeakMap();
 // Return a promise which resolves to the same thing as waitForImageLoad: null when the image has loaded,
 // "failed" if it couldn't be loaded, or "aborted" if it was replaced first.
 //
-// If important is true, load this before other images that are waiting.
-export function setLowResImage(img, url, { important=false }={})
+// Images with a higher priority are loaded first.  This can be a function, see ImageCache.get.
+export function setLowResImage(img, url, { priority=ImagePriority.other }={})
 {
     url ??= null;
     let current = _images.get(img);
@@ -111,7 +123,7 @@ export function setLowResImage(img, url, { important=false }={})
         return Promise.resolve(null);
 
     let abort = new AbortController();
-    let loaded = loadImage(img, url, { signal: abort.signal, important });
+    let loaded = loadImage(img, url, { signal: abort.signal, priority });
     _images.set(img, { url, abort, loaded });
     return loaded;
 }
@@ -124,14 +136,14 @@ export function getLowResImageUrl(img)
 
 let _loggedError = false;
 
-async function loadImage(img, url, { signal, important })
+async function loadImage(img, url, { signal, priority })
 {
     if(helpers.pixiv.isLowResImageUrl(url))
     {
         let imageCache = getImageCache();
         try {
             // If this is already in memory, set src immediately.
-            img.src = imageCache.getLoaded(url) ?? await waitForImageUrl(imageCache, url, { signal, important });
+            img.src = imageCache.getLoaded(url) ?? await waitForImageUrl(imageCache, url, { signal, priority });
 
             let result = await waitForLoad(img, { signal });
             if(result != "failed")
@@ -163,9 +175,9 @@ async function loadImage(img, url, { signal, important })
     return await waitForLoad(img, { signal });
 }
 
-async function waitForImageUrl(imageCache, url, { signal, important })
+async function waitForImageUrl(imageCache, url, { signal, priority })
 {
-    let objectUrl = await imageCache.get(url, { signal, important });
+    let objectUrl = await imageCache.get(url, { signal, priority });
     signal.throwIfAborted();
     return objectUrl;
 }

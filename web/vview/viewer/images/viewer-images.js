@@ -5,7 +5,7 @@ import ImageEditingOverlayContainer from '/vview/viewer/images/editing-overlay-c
 import Slideshow from '/vview/misc/slideshow.js';
 import LocalAPI from '/vview/misc/local-api.js';
 import ImagePreloader from '/vview/misc/image-preloader.js';
-import { setLowResImage, getLowResImageUrl } from '/vview/misc/low-res-images.js';
+import { setLowResImage, getLowResImageUrl, ImagePriority } from '/vview/misc/low-res-images.js';
 import LoadErrorBox from '/vview/viewer/load-error-box.js';
 import { retryUntilLoaded } from '/vview/misc/retry.js';
 import DirectAnimation from '/vview/actors/direct-animation.js';
@@ -1859,7 +1859,7 @@ class ImagesContainer extends Widget
     {
         this._setImageSource(this.inpaintImage, inpaintUrl);
         this._setImageSource(this.translationImage, translationUrl);
-        this.previewImageLoaded = setLowResImage(this.previewImage, previewUrl, { important: true });
+        this.previewImageLoaded = setLowResImage(this.previewImage, previewUrl, { priority: ImagePriority.viewing });
 
         // We don't need the regular image if we're already displaying the main one.  If this hasn't changed,
         // leave it alone, so we don't interrupt it if it's loading.
@@ -1869,7 +1869,7 @@ class ImagesContainer extends Widget
         {
             if(this.displayedImage == "regular")
                 this.displayedImage = "preview";
-            this.regularImageLoaded = setLowResImage(this.regularImage, regularUrl, { important: true });
+            this.regularImageLoaded = setLowResImage(this.regularImage, regularUrl, { priority: ImagePriority.viewing });
         }
 
         this._refreshInpaintVisibility();

@@ -140,7 +140,7 @@ test("only a few images are downloaded at once, and important ones are first", a
     assert.deepEqual(downloads, ["a", "b"]);
 
     // e is already waiting, and becomes important.
-    let important = cache.get("e", { important: true });
+    let important = cache.get("e", { priority: 1 });
     await finish("a");
     assert.deepEqual(downloads, ["a", "b", "e"]);
 
@@ -151,6 +151,32 @@ test("only a few images are downloaded at once, and important ones are first", a
     await finish("e");
     await finish("d");
     assert.equal(await important, await gets[4]);
+});
+
+test("priorities can change while images are waiting", async() => {
+    let { cache, downloads, finish } = makeCache({ manual: true, config: { concurrency: 1 } });
+    let onscreen = new Set(["b"]);
+    let get = (url) => cache.get(url, { priority: () => onscreen.has(url)? 1:0 });
+    let gets = ["a", "b", "c", "d", "e", "f"].map(get);
+    await settle();
+
+    // Scroll before anything else is downloaded.
+    onscreen = new Set(["d", "e"]);
+
+    // Something else needs f too, and it's more important.  It's cancelled after that.
+    let abort = new AbortController();
+    let other = cache.get("f", { priority: 2, signal: abort.signal });
+    await finish("a");
+    assert.deepEqual(downloads, ["a", "f"]);
+    abort.abort();
+    await assert.rejects(other);
+
+    for(let url of ["f", "d", "e", "b"])
+        await finish(url);
+    assert.deepEqual(downloads, ["a", "f", "d", "e", "b", "c"]);
+    await finish("c");
+    await Promise.all(gets);
+    assert.equal(cache._priorities.size, 0);
 });
 
 test("failed downloads aren't stored, and don't block others", async() => {
