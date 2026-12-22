@@ -265,7 +265,7 @@ export class BookmarkButtonWidget extends IllustWidget
             // Confirm removing bookmarks when on mobile.
             if(ppixiv.mobile)
             {
-                let result = await (new ConfirmPrompt({ header: "Remove bookmark?" })).result;
+                let result = await (new ConfirmPrompt({ header: "Remove bookmark?", yes: "Remove", no: "Cancel" })).result;
                 if(!result)
                     return;
             }

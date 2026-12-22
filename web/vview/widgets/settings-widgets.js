@@ -36,10 +36,10 @@ function createSettingsWidget({ globalOptions })
         disabledByDefault: () => {
             return new MenuOptionToggleSetting({
                 ...globalOptions,
-                label: "Disabled by default",
+                label: "Start on Pixiv's own site",
                 setting: "disabled-by-default",
-                explanationEnabled: "Go to Pixiv by default.",
-                explanationDisabled: "Go here by default.",
+                explanationEnabled: "Use the button in the corner of Pixiv to come here",
+                explanationDisabled: "Open Pixiv's pages here",
             });
         },
 
@@ -204,7 +204,7 @@ function createSettingsWidget({ globalOptions })
                 ...globalOptions,
                 label: "Bookmark and follow privately",
                 setting: "bookmark_privately_by_default",
-                explanationDisabled: ppixiv.mobile? null: "Pressing Ctrl-B will bookmark publically",
+                explanationDisabled: ppixiv.mobile? null: "Pressing Ctrl-B will bookmark publicly",
                 explanationEnabled: ppixiv.mobile? null: "Pressing Ctrl-B will bookmark privately",
             });
         },
@@ -496,7 +496,7 @@ function createSettingsWidget({ globalOptions })
                         return;
                     }
 
-                    let prompt = new ConfirmPrompt({ header: "Log out?" });
+                    let prompt = new ConfirmPrompt({ header: "Log out?", yes: "Log out", no: "Cancel" });
                     let result = await prompt.result;
                     console.log(result);
 
@@ -684,7 +684,9 @@ export class SettingsDialog extends DialogWidget
 
             // Settings widgets can call this to close the window.
             closeSettings: () => {
-                this.visible = false;
+                let dialog = DialogWidget.topDialog;
+                if(dialog != null)
+                    dialog.visible = false;
             },
         };
 

@@ -93,6 +93,10 @@ export class ConfirmPrompt extends DialogWidget
     constructor({
         header,
         text,
+
+        // The labels of the two buttons.
+        yes="Yes",
+        no="No",
         ...options
     }={})
     {
@@ -101,14 +105,12 @@ export class ConfirmPrompt extends DialogWidget
             <div class=text hidden></div>
             <div class=input-box>
                 ${helpers.createBoxLink({
-                    label: "Yes",
-                    icon: "image",
+                    label: yes,
                     classes: ["yes"],
                 })}
 
                 ${helpers.createBoxLink({
-                    label: "No",
-                    icon: "image",
+                    label: no,
                     classes: ["no"],
                 })}
             </div>

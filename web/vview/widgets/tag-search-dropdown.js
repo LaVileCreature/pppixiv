@@ -567,9 +567,12 @@ class TagSearchDropdownWidget extends widget
                 let tagsInGroup = SavedSearchTags.getAllGroups().get(tagSection.groupName);
                 if(tagsInGroup.length > 0)
                 {
-                    let header, text = null;
+                    let header, text = null, yes = "Delete";
                     if(tagSection.groupName == null)
+                    {
                         header = `Clear ${tagsInGroup.length} recent ${tagsInGroup.length == 1? "search":"searches"}?`;
+                        yes = "Clear";
+                    }
                     else
                     {
                         header = "Delete tag group";
@@ -579,7 +582,7 @@ class TagSearchDropdownWidget extends widget
                         Delete this group and all tags inside it?  This can't be undone.`;
                     }
 
-                    let result = await this.confirmPrompt({ header, text });
+                    let result = await this.confirmPrompt({ header, text, yes, no: "Cancel" });
                     if(!result)
                         return;
                 }

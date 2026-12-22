@@ -205,7 +205,9 @@ export class MenuOptionToggle extends MenuOptionButton
 
     get explanationText()
     {
-        return this.value? this.explanationEnabled:this.explanationDisabled;
+        // Match what the checkbox shows.
+        let value = this.options.invertDisplay? !this.value:this.value;
+        return value? this.explanationEnabled:this.explanationDisabled;
     }
 }
 

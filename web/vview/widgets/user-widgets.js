@@ -560,7 +560,7 @@ class FollowWidget extends Widget
         this._requestBoothInfo();
     }
 
-    // Request user follow info to find out if we're following publically or privately, and
+    // Request user follow info to find out if we're following publicly or privately, and
     // refresh.
     async _requestFollowInfo()
     {
@@ -643,7 +643,7 @@ class FollowWidget extends Widget
         {
             if(following)
             {
-                // If we know whether we're following privately or publically, we can show the
+                // If we know whether we're following privately or publicly, we can show the
                 // button to change the follow mode.  If we don't have that yet, we can only show
                 // unfollow.
                 if(followingPrivately != null)
@@ -690,7 +690,7 @@ class FollowWidget extends Widget
         if(ppixiv.mobile)
         {
             let userInfo = ppixiv.userCache.getUserInfoSync(this.userId);
-            let result = await (new ConfirmPrompt({ header: userInfo? `Unfollow ${userInfo.name}?`:"Unfollow?" })).result;
+            let result = await (new ConfirmPrompt({ header: userInfo? `Unfollow ${userInfo.name}?`:"Unfollow?", yes: "Unfollow", no: "Cancel" })).result;
             if(!result)
                 return;
         }

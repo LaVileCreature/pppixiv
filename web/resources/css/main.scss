@@ -314,7 +314,7 @@ html {
     --ui-bg-section-color: #555; /* color for sections within UI, like the description box */
 
     /* Color for frames like popup menus */
-    --frame-bg-color: rgba(0,0,0,0.9);
+    --frame-bg-color: rgba(17,17,17,0.97);
     --frame-fg-color: #fff;
     --frame-border-color: #444;
 
@@ -324,9 +324,9 @@ html {
     --box-link-fg-color: var(--frame-fg-color);
     --box-link-bg-color: #000;
     --box-link-disabled-color: #888;
-    --box-link-hover-color: #443;
-    --box-link-selected-color: #008;
-    --box-link-selected-hover-color: #338;
+    --box-link-hover-color: #3a3a3a;
+    --box-link-selected-color: #0060c0;
+    --box-link-selected-hover-color: #1a78d8;
 
     /* Color for the minor text style, eg. the bookmark and like counts.
      * This is smaller text, with a text border applied to make it readable. */
@@ -2835,11 +2835,6 @@ svg.heart-image .delete {
     // we're small or normal at compile time ($type), but we have to use a media query to see if
     // we're treating the device as a phone.
     $type: "normal",
-
-    // If true, darken the background more than default.  This is used for dialogs like settings
-    // which have more brightness variation and darkening the background more is useful for
-    // readability.
-    $dark: false,
 )
 {
     // The top-level container-container sits outside the dialog.  This fills the screen and handles dimming
@@ -2868,21 +2863,23 @@ svg.heart-image .delete {
     justify-content: center;
 
     // --dialog-backdrop-alpha is the color around the dialog to dim what's underneath it.
-    // --dialog-bg-alpha is the background of the dialog itself.  In fullscreen, put the dialog
+    // --dialog-bg-color is the background of the dialog itself.  In fullscreen, put the dialog
     // background on the container, so we can transition it separately from the dialog animation.
-    // Note that these overlap, and --dialog-bg-alpha will be applied on top of --dialog-backdrop-alpha.
+    // Note that these overlap, and --dialog-bg-color will be applied on top of --dialog-backdrop-alpha.
     &:not(.floating) {
         // total brightness .25: (1-0.5) * (1-0.5)
-        --dialog-bg-alpha: 0.5;
+        --dialog-bg-color: rgba(0,0,0,0.5);
         --dialog-backdrop-alpha: 0.5;
     }
     &.floating {
-        // total brightness .125: (1-0.5) * (1-0.75)
-        --dialog-bg-alpha: 0.75;
+        // This is opaque, so text isn't hard to read if there are images underneath it.
+        --dialog-bg-color: #161616;
         --dialog-backdrop-alpha: 0.5;
     }
 
-    --dialog-bg-color: rgba(0,0,0, var(--dialog-bg-alpha));
+    // Make buttons stand out from the dialog's background.
+    --box-link-bg-color: #2a2a2a;
+
     background-color: rgba(0,0,0, #{scale_clamp_value(var(--dialog-visible), 0, 1, 0, var(--dialog-backdrop-alpha))});
 
     // We increase the global font size on mobile, but it's too much for dialogs.  Set it to
@@ -3001,6 +2998,8 @@ svg.heart-image .delete {
         max-height: 90vh;
 
         border-radius: 5px;
+        border: 1px solid var(--frame-border-color);
+        box-shadow: 0 5px 30px #000;
     }
 
     &.small .dialog {
@@ -3053,12 +3052,16 @@ svg.heart-image .delete {
         // flex area isn't part of the close button.
         .close-button-container {
             flex: 1;
+            display: flex;
+
+            // Put this in the top-right corner.
+            order: 1;
+            justify-content: end;
 
             .close-button {
                 --icon-size: 1.5;
                 color: var(--button-color);
                 cursor: pointer;
-                justify-self: center;
                 @media(hover: hover) {
                     &:hover {
                         color: var(--button-highlight-color);
@@ -3080,6 +3083,8 @@ svg.heart-image .delete {
         // This has the same size as close-button to center header-text, but shrink if it needs
         // more space.
         .center-header-helper {
+            order: -1;
+
             // --icon-size is 2em each, plus the 1em padding-right on the icon:
             width: calc(1em * var(--icon-size) + 1em);
             flex: 1;
@@ -3105,6 +3110,8 @@ svg.heart-image .delete {
     .dialog {
         padding: 0;
         background: none;
+        border: none;
+        box-shadow: none;
         --box-link-bg-color: #0004;
         --box-link-hover-color: #0008;
 
@@ -3803,7 +3810,7 @@ svg.heart-image .delete {
 
 @mixin settings-dialog()
 {
-    @include general-dialog($dark: true);
+    @include general-dialog();
 
     // Set the font size.  This ignores the font size multiplier we use for the rest
     // of the UI on mobile, which is much too big for settings, and is slightly larger
@@ -3838,11 +3845,12 @@ svg.heart-image .delete {
             cursor: pointer;
 
             &:not(.selected) {
-                opacity: 0.65;
+                color: #aaa;
+                background: none;
             }
 
-            &:not(.active) {
-                background: none;
+            &.selected {
+                background-color: #333;
             }
 
             @media(hover: hover) {
@@ -3915,6 +3923,11 @@ svg.heart-image .delete {
 {
     @include settings-dialog();
 
+    // Use a fixed height, so the list of sections doesn't move when switching between them.
+    &.floating .dialog {
+        height: min(44em, 90vh);
+    }
+
     html.mobile & {
         // Space out the top-level page a bit more on mobile, and flex so the whole column
         // is clickable and not just the text.
@@ -3934,6 +3947,7 @@ svg.heart-image .delete {
     {
         // Put the page buttons and the page side-by-side.
         display: flex;
+        flex: 1;
         flex-direction: row;
 
         // Spacing between the page buttons and the content on the right:
