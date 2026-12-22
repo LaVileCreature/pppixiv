@@ -5,6 +5,7 @@ import ImageEditingOverlayContainer from '/vview/viewer/images/editing-overlay-c
 import Slideshow from '/vview/misc/slideshow.js';
 import LocalAPI from '/vview/misc/local-api.js';
 import ImagePreloader from '/vview/misc/image-preloader.js';
+import { setLowResImage, getLowResImageUrl } from '/vview/misc/low-res-images.js';
 import DirectAnimation from '/vview/actors/direct-animation.js';
 import { helpers, FixedDOMRect, OpenWidgets, GuardedRunner } from '/vview/misc/helpers.js';
 
@@ -354,7 +355,7 @@ export default class ViewerImages extends Viewer
         // If we have a regular image, load it and the next image's before starting the main image.  The main
         // image is usually much bigger, and if they load together on a slow connection, the small images take
         // nearly as long as the main one.  Don't do this if the main image is already loading or preloaded.
-        let delayMainImage = url != null && this._imageContainer.regularImage.src &&
+        let delayMainImage = url != null && this._imageContainer.regularImageUrl != null &&
             !this._imageContainer.isMainImageUrl(url) && !ImagePreloader.singleton.isPreloadedOrLoading(url);
         this._imageContainer.setMainImageUrl(delayMainImage? null:url);
 
@@ -377,6 +378,7 @@ export default class ViewerImages extends Viewer
         if(!ViewerImages.decoding)
         {
             try {
+                await this._imageContainer.previewImageLoaded;
                 await this._imageContainer.previewImage.decode();
             } catch(e) {
                 // Ignore exceptions from aborts.
@@ -452,7 +454,7 @@ export default class ViewerImages extends Viewer
         // get stuck.
         if(delayMainImage)
         {
-            await helpers.other.awaitWithTimeout(helpers.other.waitForImageLoad(this._imageContainer.regularImage), 15000);
+            await helpers.other.awaitWithTimeout(this._imageContainer.regularImageLoaded, 15000);
             signal.throwIfAborted();
 
             // If it failed during a slideshow, there's nothing on the screen, so don't wait for the others.
@@ -536,12 +538,11 @@ export default class ViewerImages extends Viewer
     async _showRegularImage()
     {
         let imageContainer = this._imageContainer;
-        let { regularImage } = imageContainer;
-        let url = regularImage.src;
-        if(!url || imageContainer.displayedImage == "regular")
+        let { regularImage, regularImageUrl: url } = imageContainer;
+        if(url == null || imageContainer.displayedImage == "regular")
             return;
 
-        if(await helpers.other.waitForImageLoad(regularImage) != null)
+        if(await imageContainer.regularImageLoaded != null)
             return;
 
         // This doesn't set ViewerImages.decoding, since this image is small and decodes quickly.
@@ -553,7 +554,7 @@ export default class ViewerImages extends Viewer
         }
 
         // Stop if we were shut down or the image was changed while we were waiting, or if it didn't load.
-        if(this.shutdownSignal.aborted || regularImage.src != url || !imageContainer.regularImageComplete)
+        if(this.shutdownSignal.aborted || imageContainer.regularImageUrl != url || !imageContainer.regularImageComplete)
             return;
 
         if(imageContainer.displayedImage != "main")
@@ -1729,6 +1730,10 @@ class ImagesContainer extends Widget
         this.translationImage.fetchPriority = "high";
         this.previewImage.fetchPriority = "high";
         this.regularImage.fetchPriority = "high";
+
+        // The promises returned by setLowResImage for these images.
+        this.previewImageLoaded = Promise.resolve(null);
+        this.regularImageLoaded = Promise.resolve(null);
     }
 
     shutdown()
@@ -1744,6 +1749,7 @@ class ImagesContainer extends Widget
 
         if(this.previewImage)
         {
+            setLowResImage(this.previewImage, null);
             this.previewImage.src = helpers.other.blankImage;
             this.previewImage.remove();
             this.previewImage = null;
@@ -1751,6 +1757,7 @@ class ImagesContainer extends Widget
 
         if(this.regularImage)
         {
+            setLowResImage(this.regularImage, null);
             this.regularImage.src = helpers.other.blankImage;
             this.regularImage.remove();
             this.regularImage = null;
@@ -1787,17 +1794,17 @@ class ImagesContainer extends Widget
     {
         this._setImageSource(this.inpaintImage, inpaintUrl);
         this._setImageSource(this.translationImage, translationUrl);
-        this._setImageSource(this.previewImage, previewUrl);
+        this.previewImageLoaded = setLowResImage(this.previewImage, previewUrl, { important: true });
 
         // We don't need the regular image if we're already displaying the main one.  If this hasn't changed,
         // leave it alone, so we don't interrupt it if it's loading.
         if(this.displayedImage == "main")
             regularUrl = null;
-        if(this.regularImage.getAttribute("src") != (regularUrl ?? null))
+        if(this.regularImageUrl != (regularUrl ?? null))
         {
             if(this.displayedImage == "regular")
                 this.displayedImage = "preview";
-            this._setImageSource(this.regularImage, regularUrl);
+            this.regularImageLoaded = setLowResImage(this.regularImage, regularUrl, { important: true });
         }
 
         this._refreshInpaintVisibility();
@@ -1820,6 +1827,9 @@ class ImagesContainer extends Widget
         return Promise.all(promises);
     }
 
+    // The URL of the regular image, or null if we aren't using one.
+    get regularImageUrl() { return getLowResImageUrl(this.regularImage); }
+
     // Return true if the regular image has finished loading.
     get regularImageComplete()
     {
@@ -1836,7 +1846,7 @@ class ImagesContainer extends Widget
 
         // Once the main image is visible, we don't need the regular one.  Stop loading it if it isn't finished.
         if(displayedImage == "main")
-            this.regularImage.removeAttribute("src");
+            setLowResImage(this.regularImage, null);
     }
 
     get displayedImage()

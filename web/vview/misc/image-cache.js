@@ -1,0 +1,337 @@
+// Keep images for a very long time, so they don't have to be downloaded again.
+//
+// Pixiv tells browsers to keep images for a year, but they don't last nearly that long.  The browser's
+// cache has a limited size and is shared by every site, and original images are big enough to push
+// everything else out of it.  This stores images ourself instead.  Images never expire, and are only
+// deleted if we run out of space, starting with the ones that haven't been used for the longest time.
+//
+// Image URLs have the time the image was uploaded in them, so if an artist replaces an image it has a new
+// URL, and we never show an old one.
+//
+// See low-res-images.js for how this is used.  This doesn't depend on the rest of the application, so it
+// can be tested with node --test.
+
+import RequestCache from '/vview/misc/request-cache.js';
+
+export const imageCacheDefaults = Object.freeze({
+    // The most space to use, in bytes, and the most to use of what the browser lets the site store.  If
+    // we go over this, delete images until we're using pruneTo of it, so we don't do this constantly.
+    maxSize: 5*1024*1024*1024,
+    maxQuota: 0.5,
+    pruneTo: 0.9,
+
+    // Only update the time an image was last used if it's this old.  This has to store the image again.
+    touchInterval: 24*60*60*1000,
+
+    // The number of images to download at once.
+    concurrency: 16,
+
+    // Recently used images are kept ready to display, up to this many bytes.
+    maxMemory: 100*1024*1024,
+});
+
+function getImageType(url)
+{
+    if(/\.png$/i.test(url))
+        return "image/png";
+    else if(/\.gif$/i.test(url))
+        return "image/gif";
+    else
+        return "image/jpeg";
+}
+
+export default class ImageCache
+{
+    constructor({
+        // Download an image: download(url, { signal }).  Returns an ArrayBuffer.
+        download,
+
+        // Where to store images, as { blob, size, usedAt }.  This has the same functions as KeyStorage, and
+        // getUsage(), which returns [{ url, size, usedAt }] with the least recently used first.  If this is
+        // null, images are only kept in memory.
+        storage=null,
+
+        // Return the number of bytes the browser lets us store.
+        getQuota=async() => Infinity,
+
+        createObjectURL=(blob) => URL.createObjectURL(blob),
+        revokeObjectURL=(url) => URL.revokeObjectURL(url),
+        now=() => Date.now(),
+        config={},
+    })
+    {
+        this._config = { ...imageCacheDefaults, ...config };
+        this._downloadImage = download;
+        this._storage = storage;
+        this._getQuota = getQuota;
+        this._createObjectURL = createObjectURL;
+        this._revokeObjectURL = revokeObjectURL;
+        this._now = now;
+
+        // url -> { objectUrl, size }, with the least recently used first.
+        this._memory = new Map();
+        this._memorySize = 0;
+
+        // Requests that are running.  This is only used to share requests, and doesn't remember results.
+        this._requests = new RequestCache({ isValid: () => false, maxEntries: Infinity });
+
+        // Downloads that are waiting to start, and the number that are running.
+        this._queue = [];
+        this._running = 0;
+
+        // URLs that should be downloaded before others.
+        this._importantUrls = new Set();
+
+        // The next batch of images to read from storage.  See _readStored.
+        this._nextRead = null;
+
+        // Changes to storage are made one at a time.  This is the most recent one.
+        this._lastWrite = Promise.resolve();
+
+        // About how much is stored, or null if we haven't checked yet.  Other tabs can change this.
+        this._storedSize = null;
+    }
+
+    // If an image is ready to display, return a URL for it, otherwise return null.
+    //
+    // This always returns the same URL while the image is in memory.  Browsers can display an image right away
+    // if its URL was displayed recently, so recreating thumbnails doesn't make them flicker.
+    getLoaded(url)
+    {
+        let entry = this._memory.get(url);
+        if(entry == null)
+            return null;
+
+        // Move this to the end.
+        this._memory.delete(url);
+        this._memory.set(url, entry);
+        return entry.objectUrl;
+    }
+
+    // Return a URL to display an image, downloading it if we don't have it.  This throws an exception if it
+    // can't be downloaded.
+    //
+    // If important is true, download this before images that are still waiting to start.
+    async get(url, { signal=null, important=false }={})
+    {
+        signal?.throwIfAborted();
+
+        let objectUrl = this.getLoaded(url);
+        if(objectUrl != null)
+            return objectUrl;
+
+        if(important)
+            this._importantUrls.add(url);
+
+        let { response } = await this._requests.get(url, ({ signal }) => this._load(url, { signal }), { signal });
+        return response;
+    }
+
+    // Forget an image.
+    async remove(url)
+    {
+        this._removeFromMemory(url);
+        await this._write(() => this._storage.delete(url));
+    }
+
+    async _load(url, { signal })
+    {
+        try {
+            let blob = await this._readStored(url);
+            signal.throwIfAborted();
+
+            if(blob == null)
+            {
+                blob = await this._download(url, { signal });
+
+                // Don't wait for this, so it doesn't delay displaying the image.
+                this._store(url, blob);
+            }
+
+            return this._addToMemory(url, blob);
+        } finally {
+            this._importantUrls.delete(url);
+        }
+    }
+
+    _addToMemory(url, blob)
+    {
+        this._removeFromMemory(url);
+
+        let objectUrl = this._createObjectURL(blob);
+        this._memory.set(url, { objectUrl, size: blob.size });
+        this._memorySize += blob.size;
+
+        // Always keep the one we just added.
+        for(let oldUrl of [...this._memory.keys()])
+        {
+            if(this._memorySize <= this._config.maxMemory || oldUrl == url)
+                break;
+            this._removeFromMemory(oldUrl);
+        }
+
+        return objectUrl;
+    }
+
+    _removeFromMemory(url)
+    {
+        let entry = this._memory.get(url);
+        if(entry == null)
+            return;
+
+        // This doesn't affect images that are already displaying it.
+        this._revokeObjectURL(entry.objectUrl);
+        this._memory.delete(url);
+        this._memorySize -= entry.size;
+    }
+
+    // Return an image from storage, or null if we don't have it.
+    async _readStored(url)
+    {
+        if(this._storage == null)
+            return null;
+
+        // Thumbnails are usually requested many at a time, so read them together.
+        if(this._nextRead == null)
+        {
+            let urls = [];
+            let entries = Promise.resolve().then(() => {
+                this._nextRead = null;
+                return this._storage.multiGet(urls);
+            }).catch((e) => {
+                console.log("Couldn't load stored images:", e);
+                return [];
+            });
+            this._nextRead = { urls, entries };
+        }
+
+        let { urls, entries } = this._nextRead;
+        let idx = urls.push(url) - 1;
+        let entry = (await entries)[idx];
+        if(!(entry?.blob?.size > 0))
+            return null;
+
+        // Remember that this is still being used.
+        if(this._now() - entry.usedAt > this._config.touchInterval)
+            this._write(() => this._storage.set(url, { ...entry, usedAt: this._now() }));
+
+        return entry.blob;
+    }
+
+    async _download(url, { signal })
+    {
+        await this._waitForTurn(url, { signal });
+        try {
+            let data = await this._downloadImage(url, { signal });
+            signal.throwIfAborted();
+
+            let blob = new Blob([data], { type: getImageType(url) });
+            if(blob.size == 0)
+                throw new Error("The image is empty");
+            return blob;
+        } finally {
+            this._running--;
+            this._startDownloads();
+        }
+    }
+
+    // Wait until we can start a download.
+    _waitForTurn(url, { signal })
+    {
+        return new Promise((resolve, reject) => {
+            let onabort = () => {
+                this._queue.splice(this._queue.indexOf(entry), 1);
+                reject(signal.reason);
+            };
+
+            let entry = {
+                url,
+                start: () => {
+                    signal.removeEventListener("abort", onabort);
+                    resolve();
+                },
+            };
+
+            signal.addEventListener("abort", onabort, { once: true });
+            this._queue.push(entry);
+            this._startDownloads();
+        });
+    }
+
+    _startDownloads()
+    {
+        while(this._running < this._config.concurrency && this._queue.length > 0)
+        {
+            let idx = this._queue.findIndex(({ url }) => this._importantUrls.has(url));
+            let [entry] = this._queue.splice(Math.max(idx, 0), 1);
+            this._running++;
+            entry.start();
+        }
+    }
+
+    // Change storage after any previous changes finish.  This is only a cache, so errors are only logged.
+    _write(func)
+    {
+        if(this._storage == null)
+            return this._lastWrite;
+
+        this._lastWrite = this._lastWrite.then(func).catch((e) => {
+            console.log("Couldn't update stored images:", e);
+        });
+        return this._lastWrite;
+    }
+
+    _store(url, blob)
+    {
+        return this._write(async() => {
+            let entry = { blob, size: blob.size, usedAt: this._now() };
+            try {
+                await this._storage.set(url, entry);
+            } catch(e) {
+                // If there's no space, delete some older images and try again once.
+                if(e?.name != "QuotaExceededError")
+                    throw e;
+
+                await this._prune({ outOfSpace: true });
+                await this._storage.set(url, entry);
+            }
+
+            if(this._storedSize != null)
+                this._storedSize += blob.size;
+            await this._prune();
+        });
+    }
+
+    // If we're storing too much, delete the images that haven't been used for the longest time.  If outOfSpace
+    // is true, delete some even if we're below our own limit.
+    async _prune({ outOfSpace=false }={})
+    {
+        let { maxSize, maxQuota, pruneTo } = this._config;
+        maxSize = Math.min(maxSize, await this._getQuota() * maxQuota);
+        if(!outOfSpace && this._storedSize != null && this._storedSize <= maxSize)
+            return;
+
+        // Check how much is really stored, since other tabs store images too.
+        let entries = await this._storage.getUsage();
+        let storedSize = entries.reduce((total, { size }) => total + size, 0);
+        if(outOfSpace)
+            maxSize = Math.min(maxSize, storedSize);
+
+        if(outOfSpace || storedSize > maxSize)
+        {
+            let urls = [];
+            for(let { url, size } of entries)
+            {
+                if(storedSize <= maxSize * pruneTo)
+                    break;
+                urls.push(url);
+                storedSize -= size;
+            }
+
+            console.log(`Deleting ${urls.length} stored images that haven't been used recently`);
+            await this._storage.multiDelete(urls);
+        }
+
+        this._storedSize = storedSize;
+    }
+}

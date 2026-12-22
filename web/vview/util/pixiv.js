@@ -217,6 +217,12 @@ export function getRegularImageUrl(previewUrl)
     return match? match[1] + match[2]:null;
 }
 
+// Return true if this is a thumbnail or 1200x1200 image of a work, and not an original image, avatar, etc.
+export function isLowResImageUrl(url)
+{
+    return /^https:\/\/i\.pximg\.net\/(c\/[^\/]+\/)?(img-master|custom-thumb)\//.test(url ?? "");
+}
+
 // Given a low-res thumbnail URL from thumbnail data, return a high-res thumbnail URL.
 // If page isn't 0, return a URL for the given manga page.
 export function getHighResThumbnailUrl(url, page=0)

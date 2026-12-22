@@ -7,6 +7,7 @@ import PointerListener from '/vview/actors/pointer-listener.js';
 import StopAnimationAfter from '/vview/actors/stop-animation-after.js';
 import LocalAPI from '/vview/misc/local-api.js';
 import ImagePreloader from '/vview/misc/image-preloader.js';
+import { setLowResImage, getLowResImageUrl } from '/vview/misc/low-res-images.js';
 import { helpers, GuardedRunner } from '/vview/misc/helpers.js';
 
 // This is the logic for SearchView's grid display.  
@@ -347,7 +348,9 @@ export default class SearchView extends Widget
         ppixiv.muting.addEventListener("mutes-changed", () => this.refreshAfterMuteChange(), this._signal);
 
         // While an image is being viewed, thumbnail images wait until it's finished loading.  See _setThumbImage.
-        this._pendingThumbImages = new Set();
+        // These are maps from thumbnail images to { url, mediaId }.
+        this._loadingThumbImages = new Map();
+        this._pendingThumbImages = new Map();
         this._waitingForViewer = false;
         ImagePreloader.singleton.addEventListener("idle", () => this._loadPendingThumbImages(), this._signal);
         ImagePreloader.singleton.addEventListener("busy", () => {
@@ -739,42 +742,45 @@ export default class SearchView extends Widget
     // set, the thumbnail is registered with ExtraCache once it starts loading.
     _setThumbImage(thumb, url, { mediaId=null }={})
     {
-        if(thumb.getAttribute("src") == url)
+        if(getLowResImageUrl(thumb) == url)
             return;
 
         this._pendingThumbImages.delete(thumb);
-        delete thumb.dataset.pendingSrc;
-        delete thumb.dataset.pendingMediaId;
 
         if(this._deferThumbImages)
         {
-            thumb.removeAttribute("src");
-            thumb.dataset.pendingSrc = url;
-            if(mediaId != null)
-                thumb.dataset.pendingMediaId = mediaId;
-            this._pendingThumbImages.add(thumb);
+            setLowResImage(thumb, null);
+            this._pendingThumbImages.set(thumb, { url, mediaId });
             return;
         }
 
-        thumb.src = url;
-        if(mediaId != null)
-            ppixiv.extraCache.registerLoadingThumbnail(mediaId, thumb);
+        this._loadThumbImage(thumb, { url, mediaId });
     }
 
-    // Stop thumbnail images that are still loading, and load them later.  Removing the src cancels the
-    // request, and doesn't fire any events, so anything waiting for the image keeps waiting.
+    _loadThumbImage(thumb, { url, mediaId })
+    {
+        let loaded = setLowResImage(thumb, url);
+
+        let image = { url, mediaId };
+        this._loadingThumbImages.set(thumb, image);
+        loaded.then(() => {
+            if(this._loadingThumbImages.get(thumb) == image)
+                this._loadingThumbImages.delete(thumb);
+        });
+
+        if(mediaId != null)
+            ppixiv.extraCache.registerLoadingThumbnail(mediaId, thumb, { loaded });
+    }
+
+    // Stop thumbnail images that are still loading, and load them later.
     _pauseThumbImages()
     {
-        for(let element of Object.values(this.thumbs))
+        for(let [thumb, image] of this._loadingThumbImages)
         {
-            let thumb = element.querySelector(".thumb");
-            if(thumb == null || !thumb.getAttribute("src") || thumb.complete)
-                continue;
-
-            thumb.dataset.pendingSrc = thumb.src;
-            thumb.removeAttribute("src");
-            this._pendingThumbImages.add(thumb);
+            setLowResImage(thumb, null);
+            this._pendingThumbImages.set(thumb, image);
         }
+        this._loadingThumbImages.clear();
     }
 
     // Load thumbnail images that were waiting, if they don't need to wait anymore.
@@ -787,19 +793,11 @@ export default class SearchView extends Widget
 
         let pending = [...this._pendingThumbImages];
         this._pendingThumbImages.clear();
-        for(let thumb of pending)
+        for(let [thumb, image] of pending)
         {
-            let { pendingSrc, pendingMediaId } = thumb.dataset;
-            delete thumb.dataset.pendingSrc;
-            delete thumb.dataset.pendingMediaId;
-
             // Skip thumbnails that have been removed.
-            if(pendingSrc == null || !thumb.isConnected)
-                continue;
-
-            thumb.src = pendingSrc;
-            if(pendingMediaId != null)
-                ppixiv.extraCache.registerLoadingThumbnail(pendingMediaId, thumb);
+            if(thumb.isConnected)
+                this._loadThumbImage(thumb, image);
         }
     }
 
@@ -1265,6 +1263,16 @@ export default class SearchView extends Widget
 
         this.thumbs = {};
         this.grid.clear();
+
+        // Stop loading images for these thumbnails.  We may be about to create the same ones again, so wait
+        // until that's done, so requests that are still needed keep going.
+        let removedThumbs = [...this._loadingThumbImages.keys()];
+        this._loadingThumbImages.clear();
+        this._pendingThumbImages.clear();
+        helpers.other.defer(() => {
+            for(let thumb of removedThumbs)
+                setLowResImage(thumb, null);
+        });
     }
 
     // Create a thumbnail.

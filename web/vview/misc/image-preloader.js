@@ -25,6 +25,7 @@
 // things like search thumbnails can wait until then.  "busy" is sent when that changes.
 
 import LocalAPI from '/vview/misc/local-api.js';
+import { setLowResImage } from '/vview/misc/low-res-images.js';
 import { helpers } from '/vview/misc/helpers.js';
 
 // The number of small images to load at once.  See above.
@@ -381,7 +382,7 @@ export default class ImagePreloader extends EventTarget
         {
             let url = previewUrls[page];
             if(url != null && LocalAPI.shouldPreloadThumbs(mediaId, url))
-                list.push(new ImgResourceLoader([url]));
+                list.push(new LowResImageLoader(url));
         };
 
         // If this is an animation, preload the preview and the ZIP.
@@ -430,7 +431,7 @@ export default class ImagePreloader extends EventTarget
             if(regularUrl == null)
                 continue;
 
-            results.small.push(new ImgResourceLoader([regularUrl]));
+            results.small.push(new LowResImageLoader(regularUrl));
             hasRegularImage.add(p);
         }
 
@@ -643,6 +644,36 @@ class ImgResourceLoader extends ResourceLoader
         }
 
         this._loadFinished();
+    }
+}
+
+// Load thumbnails and 1200x1200 images, which are stored for a long time.
+class LowResImageLoader extends ResourceLoader
+{
+    constructor(url, args)
+    {
+        super(args);
+        this.url = url;
+        this._img = document.createElement("img");
+    }
+
+    async start()
+    {
+        await super.start();
+
+        if(this.aborted)
+            return;
+
+        if(await setLowResImage(this._img, this.url) == "failed")
+            throw new Error("Couldn't load image");
+
+        this._loadFinished();
+    }
+
+    cancel()
+    {
+        super.cancel();
+        setLowResImage(this._img, null);
     }
 }
 

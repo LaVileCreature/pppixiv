@@ -29,6 +29,9 @@ It's based on ppixiv r258. The original readme is in [docs/ppixiv-readme.md](doc
   version while the original loads. Every page of a manga post loads at 1200px before any original. Only
   the originals of nearby pages are preloaded by default, which can be changed in the settings.
 - While a work is open, its images load first. Thumbnails in the search behind it wait until it's done.
+- Thumbnails and 1200px images are stored for a very long time, so works you've seen before show right
+  away. They're only deleted if they use more than 5 GB, starting with the ones you haven't seen for the
+  longest. Original images aren't stored. Clearing Pixiv's site data in the browser deletes them.
 
 The sorts are in the Sort menu of searches and artist pages. See [docs/popsort.md](docs/popsort.md) for
 how they work and what they can miss.

@@ -39,12 +39,20 @@ function _getDownloadServer()
 
 // Download a Pixiv image using a GM.xmlHttpRequest server port retrieved
 // with _getDownloadServer.
-function _downloadUsingServer(serverPort, { url, ...args })
+//
+// If signal is aborted, the request is cancelled.
+function _downloadUsingServer(serverPort, { url, signal=null, ...args })
 {
     return new Promise((accept, reject) => {
         if(url == null)
         {
             reject(null);
+            return;
+        }
+
+        if(signal?.aborted)
+        {
+            reject(signal.reason);
             return;
         }
 
@@ -54,7 +62,15 @@ function _downloadUsingServer(serverPort, { url, ...args })
         // it a message port to send the result back on.
         let { port1: serverResponsePort, port2: clientResponsePort } = new MessageChannel();
 
+        let onabort = () => {
+            clientResponsePort.realPostMessage({ cmd: "abort" });
+            clientResponsePort.close();
+            reject(signal.reason);
+        };
+        signal?.addEventListener("abort", onabort, { once: true });
+
         clientResponsePort.onmessage = (e) => {
+            signal?.removeEventListener("abort", onabort);
             clientResponsePort.close();
             
             if(e.data.success)
@@ -72,10 +88,10 @@ function _downloadUsingServer(serverPort, { url, ...args })
 
 // Download url, returning the data.
 //
-// This is only used to download Pixiv images to save to disk.  Pixiv doesn't have CORS
-// set up to give itself access to its own images, so we have to use GM.xmlHttpRequest to
-// do this.
-export async function downloadPixivImage(url)
+// This is used to download Pixiv images to save to disk, and to store low-resolution images (see
+// low-res-images.js).  Pixiv doesn't have CORS set up to give itself access to its own images, so we
+// have to use GM.xmlHttpRequest to do this.
+export async function downloadPixivImage(url, { signal=null }={})
 {
     let server = await _getDownloadServer();
     if(server == null)
@@ -83,6 +99,7 @@ export async function downloadPixivImage(url)
 
     return await _downloadUsingServer(server, {
         url,
+        signal,
         headers: {
             "Cache-Control": "max-age=360000",
             Referer: "https://www.pixiv.net/",

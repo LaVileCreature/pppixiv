@@ -81,7 +81,7 @@ async function Bootstrap({bundle}={})
                 return;
             }
 
-            GM.xmlHttpRequest({
+            let request = GM.xmlHttpRequest({
                 method, headers,
                 responseType,
 
@@ -115,6 +115,15 @@ async function Bootstrap({bundle}={})
                     responsePort.xhrServerPostMessage({ success: false, error: "Request cancelled" });
                 },
             });
+
+            // Errors are handled by the callbacks above.  Some script managers also return a promise.
+            request?.catch?.(() => { });
+
+            // Let the caller cancel the request.  Not all script managers support this.
+            responsePort.onmessage = (e) => {
+                if(e.data?.cmd == "abort")
+                    request?.abort?.();
+            };
         };
     }
 

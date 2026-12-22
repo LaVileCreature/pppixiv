@@ -2,6 +2,7 @@
 
 import { helpers } from '/vview/misc/helpers.js';
 import MediaInfo  from '/vview/misc/media-info.js';
+import { setLowResImage } from '/vview/misc/low-res-images.js';
 
 export default class ExtraCache
 {
@@ -212,9 +213,7 @@ export default class ExtraCache
         let url = mediaInfo.previewUrls[page];
 
         let img = document.createElement("img");
-        img.src = url;
-
-        return await this.registerLoadingThumbnail(mediaId, img);
+        return await this.registerLoadingThumbnail(mediaId, img, { loaded: setLowResImage(img, url) });
     }
 
     // Return { aspectRatios, promise }.  aspectRatios is a dictionary of IDs to aspect
@@ -239,13 +238,15 @@ export default class ExtraCache
 
     // Register a thumbnail image that's being loaded.  This can be called if we're loading an
     // image thumbnail, so we'll remember its resolution for future calls to getMediaAspectRatio.
-    async registerLoadingThumbnail(mediaId, img)
+    // loaded is the promise returned by setLowResImage.
+    async registerLoadingThumbnail(mediaId, img, { loaded })
     {
-        await helpers.other.waitForImageLoad(img);
+        // If this was cancelled, we don't know anything about the image.
+        if(await loaded == "aborted")
+            return null;
 
-        // If the image load fails, waitForImageLoad will still resolve.  Store a fallback aspect
-        // ratio, so we can't end up getting stuck trying to load a broken image over and over.
-        // waitForImageLoad will still resolve if the image load fails
+        // Store a fallback aspect ratio if the image failed to load, so we can't end up getting
+        // stuck trying to load a broken image over and over.
         let aspectRatio = img.naturalWidth / img.naturalHeight;
         if(img.naturalHeight == 0)
             aspectRatio = 0;
