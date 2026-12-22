@@ -335,10 +335,21 @@ export default class DataSources_Artist extends DataSource
         // Get user info.  We probably have this on this.userInfo, but that async load
         // might not be finished yet.
         let userInfo = await ppixiv.userCache.getUserInfo(this.viewingUserId, { full: true });
+        if(userInfo == null)
+        {
+            let error = ppixiv.userCache.getUserLoadError(this.viewingUserId) ?? "Unknown error";
+            ppixiv.message.show(`Couldn't load tags: ${error}`);
+            return;
+        }
+
         console.log("Loading tags for user", userInfo.userId);
 
-        // Load this artist's common tags.
-        this.postTags = await this.getUserTags(userInfo);
+        // Load this artist's common tags.  If this fails, we'll try again the next time the list is opened.
+        let postTags = await this.getUserTags(userInfo);
+        if(postTags == null)
+            return;
+
+        this.postTags = postTags;
 
         // Mark the tags in this.postTags that the user has searched for recently, so they can be
         // marked in the UI.
@@ -371,9 +382,8 @@ export default class DataSources_Artist extends DataSource
         let result = await helpers.pixivRequest.get("/ajax/user/" + userInfo.userId + "/illustmanga/tags", { all: "1"});
         if(result.error)
         {
-            console.error("Error fetching tags for user " + userInfo.userId + ": " + result.error);
-            userInfo.frequentTags = [];
-            return Array.from(userInfo.frequentTags);
+            ppixiv.message.show(`Couldn't load tags: ${result.message}`);
+            return null;
         }
 
         // Sort most frequent tags first.

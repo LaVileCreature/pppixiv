@@ -314,15 +314,15 @@ export default class DesktopImageInfo extends Widget
 
             // Get the element under the mouse cursor.
             let nodeUnderCursor = document.elementFromPoint(PointerListener.latestMouseClientPosition[0], PointerListener.latestMouseClientPosition[1]);
-            console.log(nodeUnderCursor);
 
             let text = null;
 
-            let hoveringDescription = nodeUnderCursor.closest(".description") != null;
-            if(hoveringDescription)
-                text = mediaInfo.illustComment;
+            // The description can contain HTML, so copy what's displayed.
+            let description = nodeUnderCursor?.closest(".description");
+            if(description != null)
+                text = description.innerText;
 
-            let hoveringTitle = nodeUnderCursor.closest(".title") != null;
+            let hoveringTitle = nodeUnderCursor?.closest(".title") != null;
             if(hoveringTitle)
                 text = mediaInfo.illustTitle;
 
@@ -333,6 +333,7 @@ export default class DesktopImageInfo extends Widget
             e.stopPropagation();
 
             navigator.clipboard.writeText(text);
+            ppixiv.message.show(hoveringTitle? "Title copied":"Description copied");
         }
     }
 
@@ -381,9 +382,10 @@ export default class DesktopImageInfo extends Widget
         let [illustId] = helpers.mediaId.toIllustIdAndPage(this._mediaId);
         let userId = mediaInfo.userId;
 
-        // Show the author if it's someone else's post, or the edit link if it's ours.
+        // Show the author if it's someone else's post, or the edit link if it's ours.  Hide the author if it's
+        // empty.
         let ourPost = ppixiv.pixivInfo?.userId == userId;
-        this.querySelector(".author-block").hidden = ourPost;
+        this.querySelector(".author-block").hidden = ourPost || mediaInfo.userName == "";
         this.querySelector(".edit-post").hidden = !ourPost;
         this.querySelector(".edit-post").href = "/member_illust_mod.php?mode=mod&illust_id=" + illustId;
 
@@ -413,8 +415,6 @@ export default class DesktopImageInfo extends Widget
             folderTextElement.href = args.url;
         }
 
-        // If the author name or folder are empty, hide it instead of leaving it empty.
-        this.root.querySelector(".author-block").hidden = mediaInfo.userName == "";
         this.root.querySelector(".folder-block").hidden = !showFolder;
 
         let elementAuthor = this.root.querySelector(".author");
@@ -466,9 +466,9 @@ export default class DesktopImageInfo extends Widget
         let info = "";
 
         // Add the resolution and file type if available.
-        if(this.displayedPage != null && mediaInfo.full)
+        let pageInfo = mediaInfo.full? mediaInfo.mangaPages[this.displayedPage]:null;
+        if(pageInfo != null)
         {
-            let pageInfo = mediaInfo.mangaPages[this.displayedPage];
             info += pageInfo.width + "x" + pageInfo.height;
 
             // For illusts, add the image type.  Don't do this for animations.
@@ -490,7 +490,7 @@ export default class DesktopImageInfo extends Widget
             for(let frame of mediaInfo.ugoiraMetadata.frames)
                 seconds += frame.delay / 1000;
 
-            duration = seconds.toFixed(duration >= 10? 0:1);
+            duration = seconds.toFixed(seconds >= 10? 0:1);
             duration += seconds == 1? " second":" seconds";
         }
         setInfo(".ugoira-duration", duration);

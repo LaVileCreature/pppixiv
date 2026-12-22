@@ -341,6 +341,13 @@ export default class ScreenIllust extends Screen
             return;
         }
 
+        // If the URL has a page that doesn't exist, go to the first one.
+        if(helpers.mediaId.parse(mediaId).page >= Math.max(earlyIllustData?.pageCount ?? Infinity, 1))
+        {
+            ppixiv.app.showMediaId(helpers.mediaId.getMediaIdFirstPage(mediaId));
+            return;
+        }
+
         // Make sure the dragger isn't active, since changing main viewers while a drag is active
         // would cause confusing behavior.
         if(this.mobileImageChanger)
@@ -718,26 +725,35 @@ export default class ScreenIllust extends Screen
         // See if we should change the manga page.  This may block if it needs to load
         // the next page of search results.
         let newMediaId = await this.getNavigation(down, { manga, loop });
-    
-        // If we didn't get a page, we're at the end of the search results.  Flash the
-        // indicator to show we've reached the end and stop.
-        if(newMediaId == null)
-        {
-            console.log("Reached the end of the list");
-            if(flashAtEnd)
-                this.flashEndIndicator(down, "last-image");
-            return { reachedEnd: true };
-        }
 
         // If this.pendingNavigation is no longer the same as pendingNavigation, we navigated since
         // we requested this load and this navigation is stale, so stop.
         if(this.pendingNavigation != pendingNavigation)
         {
-            console.error("Aborting stale navigation");
+            console.log("Aborting stale navigation");
             return { stale: true };
         }
 
         this.pendingNavigation = null;
+
+        // If we didn't get a page, we're at the end of the search results.  Flash the
+        // indicator to show we've reached the end and stop.
+        if(newMediaId == null)
+        {
+            // If this is because the next page of results didn't load, say so.  Navigating again will
+            // try to load it again.
+            let error = this.dataSource.failedPages.values().next().value;
+            if(error != null)
+            {
+                ppixiv.message.show(`Couldn't load more results: ${error.message ?? error}`);
+                return { reachedEnd: true };
+            }
+
+            console.log("Reached the end of the list");
+            if(flashAtEnd)
+                this.flashEndIndicator(down, "last-image");
+            return { reachedEnd: true };
+        }
 
         // Go to the new illustration.
         ppixiv.app.showMediaId(newMediaId);

@@ -21,10 +21,15 @@ export async function importAllData()
     }
 
     let file = await files[0].getFile();
-    let entries = JSON.parse(await file.text());
+    let entries;
+    try {
+        entries = JSON.parse(await file.text());
+    } catch(e) {
+        console.log("Couldn't read exported data:", e);
+    }
 
-    // Check if this is just iamge edits, which is what we used to export.
-    if(entries.type == "ppixiv-image-data")
+    // Check if this is just image edits, which is what we used to export.
+    if(entries?.type == "ppixiv-image-data")
     {
         entries = {
             type: "ppixiv-export",
@@ -35,7 +40,7 @@ export async function importAllData()
         };
     }
 
-    if(entries.type != "ppixiv-export")
+    if(entries?.type != "ppixiv-export")
     {
         ppixiv.message.show(`The file "${file.name}" doesn't contain exported ppixiv data.`);
         return;
@@ -51,8 +56,8 @@ export async function importAllData()
             break;
         case "settings":
             data = new Map(Object.entries(data));
-            ppixiv.settings.setAll(new Map(data));
-            console.log(`Imported ${Object.keys(data).length} settings.`);
+            ppixiv.settings.setAll(data);
+            console.log(`Imported ${data.size} settings.`);
             break;
         default:
             console.log(`Unknown data type "${type}" in imported data, skipping.`, data);

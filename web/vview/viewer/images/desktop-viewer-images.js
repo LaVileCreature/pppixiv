@@ -144,7 +144,7 @@ export default class ViewerImagesDesktop extends ViewerImages
 
         this._dragMovement[0] += movementX;
         this._dragMovement[1] += movementY;
-        if(this._animationsRunning && this._dragMovement[0] < 4 && this._dragMovement[1] < 4)
+        if(this._animationsRunning && Math.abs(this._dragMovement[0]) < 4 && Math.abs(this._dragMovement[1]) < 4)
             return;
 
         this.applyPointerMovement({movementX, movementY});

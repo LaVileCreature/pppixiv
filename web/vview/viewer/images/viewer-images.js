@@ -273,6 +273,9 @@ export default class ViewerImages extends Viewer
         if(mediaInfo != null)
         {
             let mangaPage = mediaInfo.mangaPages[page];
+            if(mangaPage == null)
+                return null;
+
             let { url, width, height } = mediaInfo.getMainImageUrl(page);
             return {
                 mediaInfo, width, height,

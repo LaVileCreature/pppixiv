@@ -28,7 +28,7 @@ export default class DataSource_MangaPages extends DataSource
         // Get media info for the page count.
         this.mediaInfo = await ppixiv.mediaCache.getMediaInfo(this.mediaId, { full: false });
         if(this.mediaInfo == null)
-            return;
+            throw new Error(ppixiv.mediaCache.getMediaLoadError(this.mediaId) ?? "Couldn't load this work");
 
         // Refresh the title.
         this.callUpdateListeners();
