@@ -238,10 +238,15 @@ export default class MediaCache extends EventTarget
 
         // If we already had partial info, we can start loading other metadata immediately instead
         // of waiting for the illust info to load, since we already know the image type.
+        //
+        // If we don't know anything about it yet, the user probably opened a link to it.  Request its pages
+        // anyway, so we don't have to wait for one request after the other if it has more than one.
         let partialInfo = this._mediaInfo[mediaId];
         if(partialInfo != null)
             startLoading(partialInfo.illustType, partialInfo.pageCount);
-    
+        else if(mediaInfo == null)
+            startLoading(null, Infinity);
+
         // If we don't have illust data, block while it loads.
         let requestedAt = performance.now();
         if(mediaInfo == null)
@@ -260,12 +265,12 @@ export default class MediaCache extends EventTarget
         }
         ppixiv.tagTranslations.addTranslations(mediaInfo.tags.tags);
 
+        // Now that we have illust data, load anything we weren't able to load before.
+        startLoading(mediaInfo.illustType, mediaInfo.pageCount);
+
         // If we have extra data stored for this image, load it.
         let extraData = await ppixiv.extraImageData.loadAllPagesForIllust(illustId);
         mediaInfo.extraData = extraData;
-
-        // Now that we have illust data, load anything we weren't able to load before.
-        startLoading(mediaInfo.illustType, mediaInfo.pageCount);
 
         // Add an array of thumbnail URLs.
         mediaInfo.previewUrls = [];
@@ -280,7 +285,7 @@ export default class MediaCache extends EventTarget
         for(let tag of mediaInfo.tags.tags)
             mediaInfo.tagList.push(tag.tag);
 
-        if(mangaPromise != null)
+        if(mangaPromise != null && mediaInfo.pageCount > 1)
         {
             let mangaInfo = await mangaPromise;
             if(mangaInfo.error)
