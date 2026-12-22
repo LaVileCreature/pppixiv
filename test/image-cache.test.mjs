@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 let { default: ImageCache } = await import('../web/vview/misc/image-cache.js');
-let { isLowResImageUrl } = await import('../web/vview/util/pixiv.js');
+let { isLowResImageUrl, getRegularImageUrl, getRegularJpegUrl } = await import('../web/vview/util/pixiv.js');
 
 const day = 24*60*60*1000;
 
@@ -257,6 +257,46 @@ test("invalid images can be removed", async() => {
     assert.equal(cache.getLoaded("a"), null);
     await cache.get("a");
     assert.deepEqual(downloads, ["a", "a"]);
+});
+
+test("another version of an image is used if we have it, or if downloading fails", async() => {
+    let getAlternateUrl = (url) => url.endsWith(".webp")? url.replace(".webp", ".jpg"):null;
+    let first = makeCache({ getAlternateUrl });
+    await first.cache.get("a.jpg");
+    await first.saved();
+
+    let second = makeCache({ storage: first.storage, getAlternateUrl });
+    await second.cache.get("a.webp");
+    await second.cache.get("b.webp");
+    assert.deepEqual(second.downloads, ["b.webp"]);
+
+    let downloads = [];
+    let third = makeCache({ getAlternateUrl, download: async(url) => {
+        downloads.push(url);
+        if(url != "a.jpg")
+            throw new Error("HTTP 404");
+        return new ArrayBuffer(10);
+    }});
+    assert.ok(await third.cache.get("a.webp"));
+    await assert.rejects(third.cache.get("b.webp"), /404/);
+    assert.deepEqual(downloads, ["a.webp", "a.jpg", "b.webp", "b.jpg"]);
+    await third.saved();
+    assert.deepEqual([...third.storage.entries.keys()], ["a.webp"]);
+
+    // Both are removed if the image is invalid.
+    await second.cache.remove("a.webp");
+    assert.deepEqual([...second.storage.entries.keys()], ["b.webp"]);
+});
+
+test("1200x1200 images", () => {
+    let path = "img-master/img/2014/12/18/23/09/24/12345678_p0_master1200.jpg";
+    let url = getRegularImageUrl(`https://i.pximg.net/c/540x540_70/${path}`);
+    assert.equal(url, `https://i.pximg.net/c/1200x1200_90_webp/${path}`);
+    assert.ok(isLowResImageUrl(url));
+    assert.equal(getRegularJpegUrl(url), `https://i.pximg.net/${path}`);
+    assert.equal(getRegularJpegUrl(`https://i.pximg.net/c/540x540_70/${path}`), null);
+    assert.equal(getRegularImageUrl("https://i.pximg.net/c/540x540_70/custom-thumb/img/1_p0_custom1200.jpg"), null);
+    assert.equal(getRegularImageUrl(null), null);
 });
 
 test("only low-resolution images of works are stored", () => {

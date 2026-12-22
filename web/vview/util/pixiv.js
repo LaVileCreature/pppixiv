@@ -205,15 +205,25 @@ export function adjustImageUrlHostname(url, { host=null }={})
     return url;
 }
 
-// Given a 540x540 preview URL, return the URL for Pixiv's 1200x1200 image.  This is the same as "regular" in
-// the full image data, but we can get it without waiting for that to load.  Return null if this isn't a
-// preview URL that we recognize.
+// Given a 540x540 preview URL, return the URL for Pixiv's 1200x1200 image.  This is the same image as
+// "regular" in the full image data, but we can get it without waiting for that to load.  Return null if this
+// isn't a preview URL that we recognize.
+//
+// This is a WebP, which looks the same as the JPEG in "regular" and is about a fifth of the size.
 //
 // https://i.pximg.net/c/540x540_70/img-master/img/.../12345678_p0_master1200.jpg
-// https://i.pximg.net/img-master/img/.../12345678_p0_master1200.jpg
+// https://i.pximg.net/c/1200x1200_90_webp/img-master/img/.../12345678_p0_master1200.jpg
 export function getRegularImageUrl(previewUrl)
 {
     let match = /^(https:\/\/[^\/]+)\/c\/[^\/]+(\/img-master\/.+_master1200\.jpg)$/.exec(previewUrl ?? "");
+    return match? `${match[1]}/c/1200x1200_90_webp${match[2]}`:null;
+}
+
+// Given a URL from getRegularImageUrl, return the URL of the JPEG version of the same image.  Return null for
+// other images.
+export function getRegularJpegUrl(url)
+{
+    let match = /^(https:\/\/[^\/]+)\/c\/1200x1200_90_webp(\/img-master\/.+)$/.exec(url ?? "");
     return match? match[1] + match[2]:null;
 }
 

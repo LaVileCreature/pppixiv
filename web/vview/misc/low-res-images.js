@@ -68,6 +68,7 @@ function getImageCache()
     _imageCache = new ImageCache({
         download: (url, { signal }) => downloadPixivImage(url, { signal }),
         storage: new ImageStorage(),
+        getAlternateUrl: (url) => helpers.pixiv.getRegularJpegUrl(url),
         getQuota: async() => (await navigator.storage?.estimate?.())?.quota ?? Infinity,
     });
 
@@ -147,6 +148,13 @@ async function loadImage(img, url, { signal, important })
 
     // Let the browser load it.
     img.src = url;
+    let result = await waitForLoad(img, { signal });
+
+    let jpegUrl = helpers.pixiv.getRegularJpegUrl(url);
+    if(result != "failed" || jpegUrl == null)
+        return result;
+
+    img.src = jpegUrl;
     return await waitForLoad(img, { signal });
 }
 

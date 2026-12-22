@@ -32,7 +32,12 @@ export const imageCacheDefaults = Object.freeze({
 
 function getImageType(url)
 {
-    if(/\.png$/i.test(url))
+    // Pixiv's WebP images still end with .jpg:
+    //
+    // https://i.pximg.net/c/1200x1200_90_webp/img-master/img/.../12345678_p0_master1200.jpg
+    if(/\/c\/[^\/]*_webp\//.test(url))
+        return "image/webp";
+    else if(/\.png$/i.test(url))
         return "image/png";
     else if(/\.gif$/i.test(url))
         return "image/gif";
@@ -51,6 +56,10 @@ export default class ImageCache
         // null, images are only kept in memory.
         storage=null,
 
+        // Return the URL of another version of the same image, or null if there isn't one.  This is used if we
+        // already have it, or if the image can't be downloaded.
+        getAlternateUrl=(url) => null,
+
         // Return the number of bytes the browser lets us store.
         getQuota=async() => Infinity,
 
@@ -63,6 +72,7 @@ export default class ImageCache
         this._config = { ...imageCacheDefaults, ...config };
         this._downloadImage = download;
         this._storage = storage;
+        this._getAlternateUrl = getAlternateUrl;
         this._getQuota = getQuota;
         this._createObjectURL = createObjectURL;
         this._revokeObjectURL = revokeObjectURL;
@@ -131,18 +141,29 @@ export default class ImageCache
     async remove(url)
     {
         this._removeFromMemory(url);
-        await this._write(() => this._storage.delete(url));
+        await this._write(async() => {
+            await this._storage.delete(url);
+
+            let alternateUrl = this._getAlternateUrl(url);
+            if(alternateUrl != null)
+                await this._storage.delete(alternateUrl);
+        });
     }
 
     async _load(url, { signal })
     {
         try {
-            let blob = await this._readStored(url);
+            let alternateUrl = this._getAlternateUrl(url);
+            let stored = [this._readStored(url)];
+            if(alternateUrl != null)
+                stored.push(this._readStored(alternateUrl));
+            stored = await Promise.all(stored);
             signal.throwIfAborted();
 
+            let blob = stored[0] ?? stored[1];
             if(blob == null)
             {
-                blob = await this._download(url, { signal });
+                blob = await this._download(url, { signal, alternateUrl });
 
                 // Don't wait for this, so it doesn't delay displaying the image.
                 this._store(url, blob);
@@ -218,21 +239,34 @@ export default class ImageCache
         return entry.blob;
     }
 
-    async _download(url, { signal })
+    async _download(url, { signal, alternateUrl=null })
     {
         await this._waitForTurn(url, { signal });
         try {
-            let data = await this._downloadImage(url, { signal });
-            signal.throwIfAborted();
+            try {
+                return await this._downloadBlob(url, { signal });
+            } catch(e) {
+                if(signal.aborted || alternateUrl == null)
+                    throw e;
 
-            let blob = new Blob([data], { type: getImageType(url) });
-            if(blob.size == 0)
-                throw new Error("The image is empty");
-            return blob;
+                console.log("Couldn't download image, trying another version:", url, e);
+                return await this._downloadBlob(alternateUrl, { signal });
+            }
         } finally {
             this._running--;
             this._startDownloads();
         }
+    }
+
+    async _downloadBlob(url, { signal })
+    {
+        let data = await this._downloadImage(url, { signal });
+        signal.throwIfAborted();
+
+        let blob = new Blob([data], { type: getImageType(url) });
+        if(blob.size == 0)
+            throw new Error("The image is empty");
+        return blob;
     }
 
     // Wait until we can start a download.
