@@ -13,6 +13,10 @@ export default class Muting extends EventTarget
         this._mutedTags = [];
         this._mutedUserIds = [];
 
+        // The extra mutes that we last sent mutes-changed for.  These are stored in settings, so they change
+        // in this tab as soon as they're changed in another one.
+        this._shownExtraMutes = JSON.stringify(this.extraMutes);
+
         // This is used to tell other tabs when mutes change, so adding mutes takes effect without
         // needing to reload all other tabs.
         this._syncMutesChannel = new BroadcastChannel("ppixiv:mutes-changed");
@@ -72,6 +76,7 @@ export default class Muting extends EventTarget
         if(this.pixivMutedTags == null || this.pixivMutedUserIds == null)
             return;
 
+        this._shownExtraMutes = JSON.stringify(this.extraMutes);
         this.dispatchEvent(new Event("mutes-changed"));
 
         // Tell other tabs that mutes have changed.
@@ -103,7 +108,8 @@ export default class Muting extends EventTarget
         // Don't fire the event if nothing is actually changing.  This happens a lot when new tabs
         // are opened and they broadcast current mutes.
         if(JSON.stringify(this.pixivMutedTags) == JSON.stringify(data.pixivMutedTags) &&
-           JSON.stringify(this.pixivMutedUserIds) == JSON.stringify(data.pixivMutedUserIds))
+           JSON.stringify(this.pixivMutedUserIds) == JSON.stringify(data.pixivMutedUserIds) &&
+           this._shownExtraMutes == JSON.stringify(this.extraMutes))
             return;
         
         this._handlingBroadcastMutes = true;
@@ -137,6 +143,15 @@ export default class Muting extends EventTarget
 
         if(this._mutedUserIds.indexOf(userId) != -1)
             await this.removePixivMute(userId, {type: "user"});
+    }
+
+    // Unmute tag, wherever it's muted.
+    async unmuteTag(tag)
+    {
+        this.removeExtraMute(tag, {type: "tag"});
+
+        if(this._mutedTags.indexOf(tag) != -1)
+            await this.removePixivMute(tag, {type: "tag"});
     }
 
     // Return true if any tag in tagList is muted.
@@ -279,12 +294,18 @@ export default class Muting extends EventTarget
             if(type == "user" && label == null)
             {
                 // We need to know the user's username to add to our local mute list.
-                let user_data = await ppixiv.userCache.getUserInfo(value);
-                label = user_data.name;
+                label = await this._getUserName(value);
             }
             
             await this.addExtraMute(value, label, {type: type});
         }
+    }
+
+    // Return a user's name to display.  If we can't load it, like if the account was deleted, return the user ID.
+    async _getUserName(userId)
+    {
+        let userInfo = await ppixiv.userCache.getUserInfo(userId);
+        return userInfo?.name ?? userId;
     }
 
     // Mute a user or tag using the Pixiv mute list.  type must be "tag" or "user".
@@ -310,7 +331,7 @@ export default class Muting extends EventTarget
         // end.
         let label = value;
         if(type == "user")
-            label = (await ppixiv.userCache.getUserInfo(value)).name;
+            label = await this._getUserName(value);
 
         // Note that this doesn't return an error if the mute list is full.  It returns success
         // and silently does nothing.
@@ -350,7 +371,7 @@ export default class Muting extends EventTarget
         // end.
         let label = value;
         if(type == "user")
-            label = (await ppixiv.userCache.getUserInfo(value)).name;
+            label = await this._getUserName(value);
 
         let result = await helpers.pixivRequest.rpcPost("/ajax/mute/items/delete", {
             context: "illust",

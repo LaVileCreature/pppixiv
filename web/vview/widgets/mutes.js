@@ -3,6 +3,7 @@
 import Widget from '/vview/widgets/widget.js';
 import { TextPrompt } from '/vview/widgets/prompts.js';
 import DialogWidget from '/vview/widgets/dialog.js';
+import Actions from '/vview/misc/actions.js';
 import { helpers } from '/vview/misc/helpers.js';
 
 export class EditMutedTagsWidget extends Widget
@@ -356,7 +357,13 @@ export class MutedTagsForPostDialog extends DialogWidget
         {
             // We have a media ID.  Load its info to get the tag list, and use the user ID and
             // username from it.
-            let mediaInfo = await ppixiv.mediaCache.getMediaInfo(this._mediaId, { full: false });
+            let mediaInfo = await Actions.getMediaInfoForAction(this._mediaId);
+            if(mediaInfo == null)
+            {
+                this.visible = false;
+                return;
+            }
+
             await this._refreshForData(mediaInfo.tagList, mediaInfo.userId, mediaInfo.userName);
         }
         else
@@ -364,7 +371,7 @@ export class MutedTagsForPostDialog extends DialogWidget
             // We only have a user ID, so look up the user to get the username.  Don't display
             // any tags.
             let userInfo = await ppixiv.userCache.getUserInfo(this._userId);
-            await this._refreshForData([], this._userId, userInfo.name);
+            await this._refreshForData([], this._userId, userInfo?.name ?? this._userId);
         }       
     }
 
@@ -401,8 +408,7 @@ export class MutedTagsForPostDialog extends DialogWidget
             entry.querySelector(".toggle-mute").addEventListener("click", async (e) => {
                 if(isMuted)
                 {
-                    ppixiv.muting.removeExtraMute(userId, {type: "user"});
-                    await ppixiv.muting.removePixivMute(userId, {type: "user"});
+                    await ppixiv.muting.unmuteUserId(userId);
                 } else {
                     await ppixiv.muting.addMute(userId, username, {type: "user"});
                 }
@@ -426,8 +432,7 @@ export class MutedTagsForPostDialog extends DialogWidget
             entry.querySelector(".toggle-mute").addEventListener("click", async (e) => {
                 if(isMuted)
                 {
-                    ppixiv.muting.removeExtraMute(tag, {type: "tag"});
-                    await ppixiv.muting.removePixivMute(tag, {type: "tag"});
+                    await ppixiv.muting.unmuteTag(tag);
                 } else {
                     await ppixiv.muting.addMute(tag, tag, {type: "tag"});
                 }
