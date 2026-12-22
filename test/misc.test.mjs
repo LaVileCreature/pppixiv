@@ -8,7 +8,8 @@ import { changeSearchTag, hasExcludedTags, splitExcludedTags } from '../web/vvie
 import { downloadFiles } from '../web/vview/misc/download-files.js';
 import NewWorks, { getSearchKey } from '../web/vview/misc/new-works.js';
 
-const { getSearchRequest, getSearchResults } = await import('../web/vview/sites/pixiv/search-request.js');
+const { getSearchRequest, getSearchResults, getSearchUrlWithoutFilters } =
+    await import('../web/vview/sites/pixiv/search-request.js');
 const { default: EncodeMKV } = await import('../web/vview/misc/encode-mkv.js');
 const { default: SavedSearchTags } = await import('../web/vview/misc/saved-search-tags.js');
 
@@ -97,6 +98,15 @@ test("excluded tags in exact searches", () => {
 
     // Pixiv does this for other searches.
     assert.deepEqual(getSearchRequest(search("a -b", "tag"), { tags: "a -b", page: 1 }).excludedTags, []);
+});
+
+test("resetting a search only keeps the tags", () => {
+    globalThis.ppixiv = { plocation: location };
+    let filters = "&s_mode=tag_full&type=manga&mode=r18&order=popular_d&scd=2026-01-01&ecd=2026-02-01&wlt=1200&hlt=900" +
+        "&ratio=0.5&ai_type=1&blt=500&bgt=1000&p=3";
+    let hash = "#ppixiv?popsort=hybrid&rank=rate&hide-bookmarked=1";
+    let url = getSearchUrlWithoutFilters(`https://www.pixiv.net/search?q=a%20-b${filters}${hash}`);
+    assert.equal(url.href, "https://www.pixiv.net/search?s_mode=tag&type=artwork&q=a+-b#ppixiv");
 });
 
 test("new works since the last visit", async() => {

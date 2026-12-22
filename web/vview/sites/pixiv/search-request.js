@@ -1,5 +1,6 @@
 // Helpers for Pixiv's search API.
 import { hasExcludedTags, splitExcludedTags } from '/vview/misc/search-tags.js';
+import Args from '/vview/util/args.js';
 
 // Return the API URL and arguments to request a page of search results using the filters in a search
 // page's URL.  apiArgs overrides API parameters.  If a parameter is null, it's removed.
@@ -89,4 +90,23 @@ export function getSearchResults({ body }, { excludedTags=[] }={})
     let { data, lastPage, total } = body.illust || body.illustManga || body.manga;
     data = data.filter(({ tags }) => !hasExcludedTags(tags ?? [], excludedTags));
     return { data, lastPage, total };
+}
+
+// Return the URL for a search with all of its filters removed.  Only the search terms are kept, and the
+// search type is reset.
+export function getSearchUrlWithoutFilters(searchUrl)
+{
+    let url = new URL(searchUrl);
+    let tags = url.searchParams.get("q");
+
+    url.search = "";
+    url.searchParams.set("s_mode", "tag");
+    url.searchParams.set("type", "artwork");
+    if(tags != null)
+        url.searchParams.set("q", tags);
+
+    let args = new Args(url);
+    for(let key of ["popsort", "rank", "hide-bookmarked"])
+        args.hash.delete(key);
+    return args.url;
 }

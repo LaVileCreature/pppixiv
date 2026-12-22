@@ -33,7 +33,7 @@ import Widget from '/vview/widgets/widget.js';
 import SavedSearchTags from '/vview/misc/saved-search-tags.js';
 import { TagSearchBoxWidget } from '/vview/widgets/tag-search-dropdown.js';
 import { DropdownMenuOpener } from '/vview/widgets/dropdown.js';
-import { getSearchRequest, getSearchResults } from '/vview/sites/pixiv/search-request.js';
+import { getSearchRequest, getSearchResults, getSearchUrlWithoutFilters } from '/vview/sites/pixiv/search-request.js';
 import { hasExcludedTags } from '/vview/misc/search-tags.js';
 import { getSearchKey } from '/vview/misc/new-works.js';
 import RequestCache from '/vview/misc/request-cache.js';
@@ -692,24 +692,7 @@ class UI extends Widget
 
                 // The "reset search" button removes everything in the query except search terms, and resets
                 // the search type.
-                let box = this.querySelector(".reset-search");
-                let url = new URL(this.dataSource.url);
-                let tag = helpers.pixiv.getSearchTagsFromUrl(url);
-                url.searchParams.set("s_mode", "tag");
-                url.searchParams.set("type", "artwork");
-                if(tag != null)
-                    url.searchParams.set("q", tag);
-
-                let args = new helpers.args(url);
-                args.hash.delete("popsort");
-                args.hash.delete("rank");
-                args.hash.delete("hide-bookmarked");
-                if(!ppixiv.pixivInfo.premium)
-                {
-                    args.query.delete("blt");
-                    args.query.delete("bgt");
-                }
-                box.href = args.url;
+                this.querySelector(".reset-search").href = getSearchUrlWithoutFilters(this.dataSource.url);
 
                 return dropdown;
             },
