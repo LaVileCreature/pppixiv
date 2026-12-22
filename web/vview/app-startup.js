@@ -127,10 +127,10 @@ class AppStartup
         // that we don't want to do before we know we're going to proceed.
         this._cleanupEnvironment();
 
-        // Wait for DOMContentLoaded to make sure document.head and document.body are ready.
-        // Suppress errors while we wait, since Pixiv's pages might be spamming a bunch of errors.
+        // Wait until we have what we need from the page.  Suppress errors while we wait, since Pixiv's pages
+        // might be spamming a bunch of errors.
         this.suppressingErrors = true;
-        await this._waitForContentLoaded();
+        await this._waitForPageData();
         this.suppressingErrors = false;
 
         // Set ppixivShowLoggedOut to let the app show the "log back in" message.
@@ -138,6 +138,35 @@ class AppStartup
 
         // Run the app.
         new App();
+    }
+
+    // Wait until the page's data is available and document.body is ready.
+    //
+    // Most pages have their data in #__NEXT_DATA__, at the end of the page.  DOMContentLoaded doesn't happen
+    // until Pixiv's scripts have been downloaded and run, which can take several seconds if they aren't cached,
+    // and we don't need them.  If the page doesn't have this, wait for DOMContentLoaded.
+    _waitForPageData()
+    {
+        // If something is after the script, all of it has been received.
+        let isReady = () => document.body != null && document.querySelector("body > #__NEXT_DATA__")?.nextSibling != null;
+        if(isReady())
+            return Promise.resolve();
+
+        return new Promise((resolve) => {
+            let finish = () =>
+            {
+                observer.disconnect();
+                resolve();
+            };
+
+            let observer = new MutationObserver(() => {
+                if(isReady())
+                    finish();
+            });
+            observer.observe(document, { childList: true, subtree: true });
+
+            this._waitForContentLoaded().then(finish);
+        });
     }
 
     // Block until DOMContentLoaded.
@@ -462,7 +491,9 @@ class AppStartup
                     // onunhandledrejection wants us to return false.
                     let returnToSuppressError = key == "onerror";
 
-                    if(!this.suppressingErrors)
+                    // Pixiv's scripts can run after we've started.  They don't work without the page.
+                    let isPixivScript = typeof source == "string" && source.startsWith("https://s.pximg.net/");
+                    if(!this.suppressingErrors && !isPixivScript)
                         return !returnToSuppressError;
                     else
                         return returnToSuppressError;

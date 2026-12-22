@@ -49,8 +49,9 @@ export default class App
         if(!ppixiv.native)
             this._temporarilyHideDocument();
 
-        // Wait for DOMContentLoaded.
-        await helpers.other.waitForContentLoaded();
+        // On Pixiv, app-startup.js already waited for what we need.
+        if(ppixiv.native)
+            await helpers.other.waitForContentLoaded();
 
         // Init hooks if any.
         await Hooks.init(this);
