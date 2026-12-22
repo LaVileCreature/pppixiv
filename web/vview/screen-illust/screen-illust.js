@@ -432,13 +432,13 @@ export default class ScreenIllust extends Screen
 
                 // Let ImagePreloader handle speculative loading.  If newMediaId is null,
                 // we're telling it that we don't need to load anything.
-                ImagePreloader.singleton.setSpeculativeImage(newMediaId);
+                ImagePreloader.singleton.setSpeculativeImage(newMediaId, { nearbyMediaIds: this._getNearbyMediaIds(mediaId) });
             })();
         }
         else
         {
             let newMediaId = this.dataSource?.idList.getNeighboringMediaId(mediaId, this.latestNavigationDirectionDown);
-            ImagePreloader.singleton.setSpeculativeImage(newMediaId ?? null, { full: false });
+            ImagePreloader.singleton.setSpeculativeImage(newMediaId ?? null, { full: false, nearbyMediaIds: this._getNearbyMediaIds(mediaId) });
         }
 
         this.refreshUi();
@@ -672,6 +672,31 @@ export default class ScreenIllust extends Screen
             this.navigateToNext(true, { manga: e.shiftKey? "skip-to-first":"normal" });
             break;
         }
+    }
+
+    // Return the works that the user is most likely to look at after mediaId: a few in the direction they're
+    // going, and the one they'd go back to.  This only includes works that are already loaded.
+    _getNearbyMediaIds(mediaId)
+    {
+        let idList = this.dataSource?.idList;
+        if(idList == null)
+            return [];
+
+        let results = [];
+        let addWorks = (down, count) =>
+        {
+            let nearbyMediaId = mediaId;
+            for(let i = 0; i < count; ++i)
+            {
+                nearbyMediaId = idList.getNeighboringMediaId(nearbyMediaId, down, { manga: "skip-past" });
+                if(nearbyMediaId == null)
+                    break;
+                results.push(nearbyMediaId);
+            }
+        };
+        addWorks(this.latestNavigationDirectionDown, 3);
+        addWorks(!this.latestNavigationDirectionDown, 1);
+        return results;
     }
 
     // Get the media ID and page navigating down (or up) will go to.

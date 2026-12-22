@@ -7,14 +7,15 @@
 // view something else, the browser won't load anything else until those images that we no
 // longer need finish loading.
 //
-// ImagePreloader is told the media ID that we're currently showing, and the ID that we want
-// to speculatively load.  Loads are split into two queues:
+// ImagePreloader is told the media ID that we're currently showing, the ID that we want to
+// speculatively load, and other nearby works.  Loads are split into two queues:
 //
 // - Previews and Pixiv's 1200x1200 "regular" images are small, and are enough to make changing images
 // look fast, so these are always first.  For the post being viewed, this includes every page, so the
 // whole post can be looked through before any original image is loaded.
 // - Everything else is only started when there are no small images left to load.  ViewerImages uses
-// waitForSmallImages to do the same thing.
+// waitForSmallImages to do the same thing.  Once the current image is finished, small images for nearby
+// works are next, so looking around quickly is fast, and then original images for the next image.
 //
 // Each queue loads one image at a time.  On a slow connection, loading several at once makes each of them
 // take longer, including the one being looked at, and we want them in order.
@@ -55,6 +56,9 @@ export default class ImagePreloader extends EventTarget
 
         // URLs in recentlyPreloadedUrls that failed to load.
         this._failedUrls = new Set();
+
+        // Works that are near the current one.  See setSpeculativeImage.
+        this._nearbyMediaIds = [];
 
         // True if we're still loading small images for the current or next image.
         this._loadingImportantImages = false;
@@ -112,10 +116,17 @@ export default class ImagePreloader extends EventTarget
     // the current search.  If mediaId is null, we don't want to speculatively load anything.
     //
     // If full is false, only load small images that don't need full image info.
-    async setSpeculativeImage(mediaId, { full=true }={})
+    //
+    // nearbyMediaIds are other works that the user may look at soon, in the order to load them.  We only load
+    // small images for these, after the current image is finished.
+    async setSpeculativeImage(mediaId, { full=true, nearbyMediaIds=[] }={})
     {
+        this._nearbyMediaIds = nearbyMediaIds;
         if(this._speculativeMediaId == mediaId && this._speculativeFull == full)
+        {
+            this.checkFetchQueue();
             return;
+        }
 
         this._speculativeMediaId = mediaId;
         this._speculativeFull = full;
@@ -138,15 +149,16 @@ export default class ImagePreloader extends EventTarget
     // and when a fetch finishes.
     checkFetchQueue()
     {
-        let { small, large, other, loadingImportantImages } = this._getWantedPreloads();
+        let { small, large, other, mainImageUrl, loadingImportantImages } = this._getWantedPreloads();
         this._loadingImportantImages = loadingImportantImages;
 
         // Cancel preloads that we don't want anymore.  They'll be removed from this.preloads once
         // the cancellation completes.
         //
         // If a large preload isn't one of the next few that we want, cancel it too, so it doesn't
-        // delay more important ones.
-        let maxLargePreloads = 5;
+        // delay more important ones.  If the image being viewed isn't finished, cancel everything else, so it
+        // doesn't have to share the connection.
+        let maxLargePreloads = mainImageUrl != null? 1:8;
         let largeQueue = [...large, ...other];
         let wantedUrls = new Set([...small, ...largeQueue.slice(0, maxLargePreloads)].map(({ url }) => url));
         for(let preload of this.preloads)
@@ -309,8 +321,11 @@ export default class ImagePreloader extends EventTarget
     // Return the preloads that we want and haven't finished recently, in priority order:
     //
     // small: small images, starting with the ones we need for the current and next image
-    // large: full images for the current and next image, and nearby manga pages
+    // large: full images for the current and next image and nearby manga pages, and small images for nearby
+    // works
     // other: anything else, which is loaded slowly once there's nothing else to do
+    //
+    // If the full image for the current image is first in large, mainImageUrl is its URL.
     _getWantedPreloads()
     {
         // If we're not viewing an image, we don't want to preload anything.
@@ -319,6 +334,10 @@ export default class ImagePreloader extends EventTarget
 
         let current = this._createPreloadersForIllust(this.currentMediaId, { isCurrent: true });
         let next = this._createPreloadersForIllust(this._speculativeMediaId, { full: this._speculativeFull });
+
+        // Until we have info for the current image, we don't know what its main image is.
+        let nearby = !this._currentInfoLoaded? []:
+            this._nearbyMediaIds.flatMap((mediaId) => this._createPreloadersForIllust(mediaId, { full: false }).small);
 
         // The next image is often another page of the same post, so remove duplicates.
         let seenUrls = new Set(this.recentlyPreloadedUrls);
@@ -332,10 +351,16 @@ export default class ImagePreloader extends EventTarget
         // If we're only preloading part of the next image, the user just opened an image and may not be
         // going any further, so don't make the current image wait for it.
         let importantImages = filter(this._speculativeFull? [...current.small, ...next.small]:current.small);
+
+        // Finish the image being viewed before loading anything for nearby works.  Other original images are
+        // big, so they're last, starting with the one we'll go to next.
+        let small = [...importantImages, ...filter([...next.small, ...current.nearbySmall])];
+        let mainImage = filter(current.large.slice(0, 1));
         return {
             loadingImportantImages: importantImages.length > 0,
-            small: [...importantImages, ...filter([...next.small, ...current.nearbySmall])],
-            large: filter([...current.large, ...next.large]),
+            mainImageUrl: mainImage[0]?.url ?? null,
+            small,
+            large: [...mainImage, ...filter([...nearby, ...next.large.slice(0, 1), ...current.large.slice(1), ...next.large])],
             other: filter([...current.other, ...next.other]),
         };
     }
