@@ -20,6 +20,11 @@ export const imageCacheDefaults = Object.freeze({
     maxQuota: 0.5,
     pruneTo: 0.9,
 
+    // How long to remember the browser's limit, and how often to count how much is really stored.  Both of these
+    // get slow when a lot of images are stored.
+    quotaInterval: 10*60*1000,
+    recountInterval: 24*60*60*1000,
+
     // Only update the time an image was last used if it's this old.  This has to store the image again.
     touchInterval: 24*60*60*1000,
 
@@ -63,6 +68,10 @@ export default class ImageCache
         // Return the number of bytes the browser lets us store.
         getQuota=async() => Infinity,
 
+        // An object with load() and save(state), to remember about how much is stored across page loads.  If
+        // this is shared between tabs, they'll keep track of it together.
+        sizeStorage=null,
+
         createObjectURL=(blob) => URL.createObjectURL(blob),
         revokeObjectURL=(url) => URL.revokeObjectURL(url),
         now=() => Date.now(),
@@ -74,6 +83,7 @@ export default class ImageCache
         this._storage = storage;
         this._getAlternateUrl = getAlternateUrl;
         this._getQuota = getQuota;
+        this._sizeStorage = sizeStorage;
         this._createObjectURL = createObjectURL;
         this._revokeObjectURL = revokeObjectURL;
         this._now = now;
@@ -98,8 +108,12 @@ export default class ImageCache
         // Changes to storage are made one at a time.  This is the most recent one.
         this._lastWrite = Promise.resolve();
 
-        // About how much is stored, or null if we haven't checked yet.  Other tabs can change this.
+        // About how much is stored: { size, countedAt }, or null if we haven't checked yet.  This is saved to
+        // sizeStorage, and other tabs may change it, so call _loadStoredSize before using it.
         this._storedSize = null;
+
+        // The most recent result of getQuota: { quota, checkedAt }.
+        this._quota = null;
     }
 
     // If an image is ready to display, return a URL for it, otherwise return null.
@@ -330,22 +344,65 @@ export default class ImageCache
                 await this._storage.set(url, entry);
             }
 
-            if(this._storedSize != null)
-                this._storedSize += blob.size;
+            let storedSize = this._loadStoredSize();
+            if(storedSize != null)
+                this._saveStoredSize({ ...storedSize, size: storedSize.size + blob.size });
             await this._prune();
         });
+    }
+
+    // Return about how much is stored, or null if it needs to be counted.
+    _loadStoredSize()
+    {
+        let saved = this._storedSize;
+        try {
+            saved = this._sizeStorage?.load() ?? saved;
+        } catch(e) {
+            console.log("Couldn't load the size of stored images:", e);
+        }
+
+        // If this is in the future, the system clock changed.
+        let age = this._now() - saved?.countedAt;
+        if(!Number.isFinite(saved?.size) || !(age >= 0 && age < this._config.recountInterval))
+            return null;
+        return saved;
+    }
+
+    _saveStoredSize(storedSize)
+    {
+        this._storedSize = storedSize;
+        try {
+            this._sizeStorage?.save(storedSize);
+        } catch(e) {
+            console.log("Couldn't save the size of stored images:", e);
+        }
+    }
+
+    // Return the most we should store.
+    async _getMaxSize()
+    {
+        let now = this._now();
+        if(this._quota == null || now - this._quota.checkedAt > this._config.quotaInterval)
+            this._quota = { quota: await this._getQuota(), checkedAt: now };
+
+        let { maxSize, maxQuota } = this._config;
+        return Math.min(maxSize, this._quota.quota * maxQuota);
     }
 
     // If we're storing too much, delete the images that haven't been used for the longest time.  If outOfSpace
     // is true, delete some even if we're below our own limit.
     async _prune({ outOfSpace=false }={})
     {
-        let { maxSize, maxQuota, pruneTo } = this._config;
-        maxSize = Math.min(maxSize, await this._getQuota() * maxQuota);
-        if(!outOfSpace && this._storedSize != null && this._storedSize <= maxSize)
+        // If we're out of space, the quota probably changed.
+        if(outOfSpace)
+            this._quota = null;
+
+        let { pruneTo } = this._config;
+        let maxSize = await this._getMaxSize();
+        if(!outOfSpace && this._loadStoredSize()?.size <= maxSize)
             return;
 
-        // Check how much is really stored, since other tabs store images too.
+        // Check how much is really stored.
         let entries = await this._storage.getUsage();
         let storedSize = entries.reduce((total, { size }) => total + size, 0);
         if(outOfSpace)
@@ -366,6 +423,6 @@ export default class ImageCache
             await this._storage.multiDelete(urls);
         }
 
-        this._storedSize = storedSize;
+        this._saveStoredSize({ size: storedSize, countedAt: this._now() });
     }
 }

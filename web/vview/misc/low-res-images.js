@@ -65,11 +65,16 @@ function getImageCache()
     if(_imageCache != null)
         return _imageCache;
 
+    const sizeKey = "ppixiv-images-size";
     _imageCache = new ImageCache({
         download: (url, { signal }) => downloadPixivImage(url, { signal }),
         storage: new ImageStorage(),
         getAlternateUrl: (url) => helpers.pixiv.getRegularJpegUrl(url),
         getQuota: async() => (await navigator.storage?.estimate?.())?.quota ?? Infinity,
+        sizeStorage: {
+            load: () => JSON.parse(localStorage.getItem(sizeKey)),
+            save: (size) => localStorage.setItem(sizeKey, JSON.stringify(size)),
+        },
     });
 
     // Ask the browser not to delete these if the disk is getting full.  Firefox asks the user about this, so

@@ -19,6 +19,7 @@ class FakeStorage
         this.entries = new Map();
         this.reads = [];
         this.writes = 0;
+        this.usageReads = 0;
 
         // If set, act like the browser doesn't let us store more than this.
         this.quota = Infinity;
@@ -44,6 +45,7 @@ class FakeStorage
     async multiDelete(urls) { urls.forEach((url) => this.entries.delete(url)); }
     async getUsage()
     {
+        this.usageReads++;
         let usage = [...this.entries].map(([url, { size, usedAt }]) => ({ url, size, usedAt }));
         return usage.sort((lhs, rhs) => lhs.usedAt - rhs.usedAt);
     }
@@ -192,6 +194,43 @@ test("the images that haven't been used for the longest are deleted when there a
     await tab.cache.get("new");
     await tab.saved();
     assert.deepEqual([...state.storage.entries.keys()].sort(), ["0", "4", "5", "6", "7", "8", "9", "new"]);
+});
+
+test("the size of everything is only counted once a day, and shared between tabs", async() => {
+    let saved = null, quotaChecks = 0;
+    let options = {
+        storage: new FakeStorage(),
+        sizeStorage: { load: () => saved, save: (size) => { saved = structuredClone(size); } },
+        getQuota: async() => { quotaChecks++; return 200; },
+    };
+    let first = makeCache(options), second = makeCache(options);
+    for(let i = 0; i < 4; ++i)
+    {
+        await first.cache.get(`first${i}`);
+        await first.saved();
+        await second.cache.get(`second${i}`);
+        await second.saved();
+    }
+    assert.equal(saved.size, 80);
+    assert.equal(options.storage.usageReads, 1);
+    assert.equal(quotaChecks, 2);
+
+    // Count again before deleting anything.
+    await first.cache.get("a");
+    await first.cache.get("b");
+    await first.cache.get("c");
+    await first.saved();
+    assert.equal(options.storage.usageReads, 2);
+    assert.equal(options.storage.size, 90);
+    assert.equal(saved.size, 90);
+
+    // If this is wrong, it's fixed a day later.
+    saved.size = 10;
+    first.time += 2*day;
+    await first.cache.get("d");
+    await first.saved();
+    assert.equal(saved.size, 100);
+    assert.equal(quotaChecks, 3);
 });
 
 test("using an image often doesn't keep storing it again", async() => {
