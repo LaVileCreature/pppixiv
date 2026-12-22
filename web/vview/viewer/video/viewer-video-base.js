@@ -2,6 +2,7 @@ import Viewer from '/vview/viewer/viewer.js';
 import VideoUI from '/vview/viewer/video/video-ui.js';
 import DragHandler from '/vview/misc/drag-handler.js';
 import SeekBar from '/vview/viewer/video/seek-bar.js';
+import LoadErrorBox from '/vview/viewer/load-error-box.js';
 import { helpers } from '/vview/misc/helpers.js';
 
 export default class ViewerVideoBase extends Viewer
@@ -17,6 +18,7 @@ export default class ViewerVideoBase extends Viewer
         `});
 
         this.videoContainer = this.root.querySelector(".video-container");
+        this._loadErrorBox = new LoadErrorBox({ container: this.root });
 
         // Create the video UI.
         this.videoUi = new VideoUI({
@@ -75,9 +77,31 @@ export default class ViewerVideoBase extends Viewer
     {
         let loadSentinel = this._loadSentinel = new Object();
 
-        this.mediaInfo = await ppixiv.mediaCache.getMediaInfo(this.mediaId);
+        let mediaInfo = await ppixiv.mediaCache.getMediaInfoWithRetries(this.mediaId, { signal: this.shutdownSignal });
+        if(loadSentinel !== this._loadSentinel)
+            return loadSentinel;
+
+        this.mediaInfo = mediaInfo;
+        if(mediaInfo == null)
+        {
+            let error = ppixiv.mediaCache.getMediaLoadError(this.mediaId) ?? "Unknown error";
+            let missing = ppixiv.mediaCache.isMediaMissing(this.mediaId);
+            this._showLoadError(`Couldn't load this work: ${error}`, { onretry: missing? null:() => this.load() });
+        }
 
         return loadSentinel;
+    }
+
+    // Show an error when we can't load something.  In a slideshow, go to the next image instead.
+    _showLoadError(message, { onretry })
+    {
+        console.log(message);
+
+        let { slideshow=false, onnextimage=null } = this.options;
+        if(slideshow && slideshow != "loop")
+            onnextimage?.(this);
+        else
+            this._loadErrorBox.show(message, { onretry });
     }
 
     shutdown()

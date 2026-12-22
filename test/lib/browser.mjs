@@ -16,7 +16,11 @@ globalThis.location = new URL("https://www.pixiv.net/");
 globalThis.DOMRect ??= class { };
 globalThis.realSetTimeout = setTimeout;
 globalThis.realClearTimeout = clearTimeout;
-globalThis.dispatchEvent ??= () => true;
+
+// Events sent to window.
+let windowEvents = new EventTarget();
+for(let name of ["addEventListener", "removeEventListener", "dispatchEvent"])
+    globalThis[name] ??= windowEvents[name].bind(windowEvents);
 
 // Settings are just kept in memory.
 export function makeSettings(values={})

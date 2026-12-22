@@ -65,7 +65,7 @@ export default class ViewerUgoira extends ViewerVideoBase
             slideshow,
             onnextimage: () => onnextimage(this),
         });
-        if(loadSentinel !== this._loadSentinel)
+        if(loadSentinel !== this._loadSentinel || this.mediaInfo == null)
             return;
 
         // This can be used to abort ZipImagePlayer's download.
@@ -97,7 +97,10 @@ export default class ViewerUgoira extends ViewerVideoBase
             shouldLoop: () => !slideshow || this._keepShowingSlide,
             progress: this.progress,
             onfinished: () => onnextimage(this),
-        });            
+            onerror: () => {
+                this._showLoadError("Couldn't load the animation", { onretry: () => this.player?.load() });
+            },
+        });
 
         this.player.videoInterface.addEventListener("timeupdate", this.ontimeupdate, { signal: this.abortController.signal });
 
@@ -347,8 +350,9 @@ export default class ViewerUgoira extends ViewerVideoBase
 
         this.refreshFocus();
 
+        // Ignore this if we're still loading.
         if(seconds != null)
-            this.player.setCurrentFrameTime(seconds);
+            this.player?.setCurrentFrameTime(seconds);
     };
 }
 

@@ -66,6 +66,8 @@ export default class ViewerVideo extends ViewerVideoBase
     }={})
     {
         await super.load(mediaId, { slideshow, onnextimage });
+        if(this.mediaInfo == null)
+            return;
 
         // Remove the old source, if any, and create a new one.
         this._removeSource();        

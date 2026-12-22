@@ -27,6 +27,7 @@ import LocalAPI from '/vview/misc/local-api.js';
 import MediaCacheMappings from '/vview/misc/media-cache-mappings.js';
 import LoadErrors from '/vview/misc/load-errors.js';
 import MediaInfo, { MediaInfoEvents }  from '/vview/misc/media-info.js';
+import { retryUntilLoaded } from '/vview/misc/retry.js';
 import { helpers } from '/vview/misc/helpers.js';
 
 // This handles fetching and caching image data.
@@ -127,6 +128,23 @@ export default class MediaCache extends EventTarget
     {
         mediaId = helpers.mediaId.getMediaIdFirstPage(mediaId);
         return this._loadErrors.getMessage(mediaId);
+    }
+
+    // Return full media info like getMediaInfo, but if it fails, try again a few times.
+    async getMediaInfoWithRetries(mediaId, { signal=null }={})
+    {
+        await retryUntilLoaded(async(attempt) => {
+            // Don't use getMediaInfo when we're trying again, since it remembers the error for a while.
+            if(attempt == 0)
+                await this.getMediaInfo(mediaId);
+            else
+                await this.refreshMediaInfo(mediaId);
+
+            // Stop if it doesn't exist.
+            return this.getMediaInfoSync(mediaId) != null || this.isMediaMissing(mediaId);
+        }, { signal });
+
+        return this.getMediaInfoSync(mediaId);
     }
 
     // Return true if loading full info failed and we shouldn't try again yet.  We may still have partial info.

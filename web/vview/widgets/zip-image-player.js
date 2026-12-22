@@ -1,5 +1,6 @@
 import { helpers } from '/vview/misc/helpers.js';
 import ZipImageDownloader from '/vview/misc/zip-image-downloader.js';
+import { retryUntilLoaded } from '/vview/misc/retry.js';
 
 // This gives a small subset of HTMLVideoPlayer's API to control the video, so
 // VideoUI can work with this in the same way as a regular video.
@@ -70,35 +71,33 @@ export default class ZipImagePlayer
         throw Error("ZipImagePlayer error: " + msg);
     }
 
+    // Download the file.  If it fails, try again a few times, then call onerror.  This can be called again
+    // after that to continue.
     async load()
     {
-        this.downloader = new ZipImageDownloader(this.op.source, {
-            signal: this.op.signal,
-        });
+        // For local files, we won't have this until we start downloading.
+        if(!this.op.local && this.frameMetadata == null)
+            this._setFrameMetadata(this.op.metadata.frames);
 
-        if(this.op.local)
-        {
-            // For local files, the first file in the ZIP contains the metadata.
-            let data;
+        let { signal } = this.op;
+        let loaded = await retryUntilLoaded(async() => {
             try {
-                data = await this.downloader.getNextFrame();
+                await this._download();
+                return true;
             } catch(e) {
-                // This will usually be cancellation.
-                console.info("Error downloading file", e);
-                return;
+                if(!signal?.aborted)
+                    console.info("Error downloading file", e);
+                return false;
             }
+        }, { signal });
 
-            // Is there really no "decode databuffer to string with encoding" API?
-            data = new Uint8Array(data);
-            data = String.fromCharCode.apply(null, data);
-            data = JSON.parse(data);
+        if(!loaded && !signal?.aborted && !this.dead)
+            this.op.onerror?.();
+    }
 
-            this.frameMetadata = data;
-        }
-        else
-        {
-            this.frameMetadata = this.op.metadata.frames;
-        }
+    _setFrameMetadata(frameMetadata)
+    {
+        this.frameMetadata = frameMetadata;
 
         // Make a list of timestamps for each frame.
         this.frameTimestamps = [];
@@ -117,22 +116,41 @@ export default class ZipImagePlayer
         // final frame.  We can't seek to the actual end of the video past the end of the last
         // frame, and the end of the seek bar represents the beginning of the last frame.
         this.seekableLength = milliseconds - lastFrameTime;
+    }
+
+    async _download()
+    {
+        this.downloader = new ZipImageDownloader(this.op.source, {
+            signal: this.op.signal,
+        });
+
+        if(this.op.local)
+        {
+            // For local files, the first file in the ZIP contains the metadata.
+            let data = await this.downloader.getNextFrame();
+
+            // Is there really no "decode databuffer to string with encoding" API?
+            data = new Uint8Array(data);
+            data = String.fromCharCode.apply(null, data);
+            data = JSON.parse(data);
+
+            if(this.frameMetadata == null)
+                this._setFrameMetadata(data);
+        }
 
         let frame = 0;
         while(1)
         {
-            let file;
-            try {
-                file = await this.downloader.getNextFrame();
-            } catch(e) {
-                // This will usually be cancellation.
-                if(e.name != "AbortError")
-                    console.info("Error downloading file", e);
-                return;
-            }
-
+            let file = await this.downloader.getNextFrame();
             if(file == null)
                 break;
+
+            // If we're trying again, skip the frames we already have.
+            if(frame < this.frameData.length)
+            {
+                frame++;
+                continue;
+            }
 
             // Read the frame data into a blob and store it.
             //
@@ -431,7 +449,7 @@ export default class ZipImagePlayer
         // We don't actually need to check all frames, but there's no need to optimize this.
         let closestFrame = null;
         let closestError = null;
-        for(let frame = 0; frame < this.frameMetadata.length; ++frame)
+        for(let frame = 0; frame < this.frameTimestamps.length; ++frame)
         {
             // Only seek to images that we've downloaded.  If we reach a frame we don't have
             // yet, stop.
@@ -445,6 +463,10 @@ export default class ZipImagePlayer
                 closestError = error;
             }
         }
+
+        // If we don't have anything yet, there's nothing to seek to.
+        if(closestFrame == null)
+            return;
 
         this.frame = closestFrame;
         this._displayFrame();

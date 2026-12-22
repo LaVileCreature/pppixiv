@@ -6,6 +6,8 @@ import Slideshow from '/vview/misc/slideshow.js';
 import LocalAPI from '/vview/misc/local-api.js';
 import ImagePreloader from '/vview/misc/image-preloader.js';
 import { setLowResImage, getLowResImageUrl } from '/vview/misc/low-res-images.js';
+import LoadErrorBox from '/vview/viewer/load-error-box.js';
+import { retryUntilLoaded } from '/vview/misc/retry.js';
 import DirectAnimation from '/vview/actors/direct-animation.js';
 import { helpers, FixedDOMRect, OpenWidgets, GuardedRunner } from '/vview/misc/helpers.js';
 
@@ -69,6 +71,7 @@ export default class ViewerImages extends Viewer
         let level = ppixiv.settings.get("zoom-level", "cover");
         this.setZoom({ enabled, level });
 
+        this._loadErrorBox = new LoadErrorBox({ container: this.root });
         this._imageContainer = new ImagesContainer({ container: this._cropBox });
         this._editingContainer = new ImageEditingOverlayContainer({
             container: this._cropBox,
@@ -145,12 +148,28 @@ export default class ViewerImages extends Viewer
         // Refresh from whatever image info is already available.
         this._refreshFromMediaInfo();
 
-        // Load full info if it wasn't already loaded.
-        await ppixiv.mediaCache.getMediaInfo(this.mediaId);
+        await this._loadMediaInfo();
+    }
+
+    // Load full info if it wasn't already loaded.
+    async _loadMediaInfo()
+    {
+        let mediaInfo = await ppixiv.mediaCache.getMediaInfoWithRetries(this.mediaId, { signal: this.shutdownSignal });
 
         // Stop if we were shutdown while we were async.
         if(this.shutdownSignal.aborted)
             return;
+
+        if(mediaInfo == null)
+        {
+            // We can only show the low-resolution image.
+            let error = ppixiv.mediaCache.getMediaLoadError(this.mediaId) ?? "Unknown error";
+            let missing = ppixiv.mediaCache.isMediaMissing(this.mediaId);
+            this._loadErrorBox.show(`Couldn't load this work: ${error}`, {
+                onretry: missing? null:() => this._loadMediaInfo(),
+            });
+            return;
+        }
 
         // In case we only had preview info, refresh with the info we just loaded.
         this._refreshFromMediaInfo();
@@ -353,6 +372,12 @@ export default class ViewerImages extends Viewer
         // Set the image URLs.
         this._imageContainer.setImageUrls({ regularUrl, previewUrl, translationUrl, inpaintUrl });
 
+        // If the main image failed to load earlier, load it again.
+        if(url != null)
+            this._loadErrorBox.hide();
+        if(this._imageContainer.mainImageFailed)
+            this._imageContainer.setMainImageUrl(null);
+
         // If we have a regular image, load it and the next image's before starting the main image.  The main
         // image is usually much bigger, and if they load together on a slow connection, the small images take
         // nearly as long as the main one.  Don't do this if the main image is already loading or preloaded.
@@ -477,20 +502,16 @@ export default class ViewerImages extends Viewer
         // too, but it doesn't support AbortSignal.
         if(!this._imageContainer.complete)
         {
-            // Don't pass our abort signal to waitForImageLoad, since it'll clear the image on
-            // cancellation.  We don't want that here, since it'll interfere if we're just refreshing
-            // and we'll clear the image ourselves when we're actually shut down.
-            let result = await helpers.other.waitForImageLoad(this._imageContainer.mainImage);
-            if(result != null)
+            let loaded = await this._waitForMainImage({ signal });
+            signal.throwIfAborted();
+
+            if(!loaded)
             {
-                // If we don't have anything to show in a slideshow, move on.  Wait a bit, so we don't skip
-                // through everything if we're offline.
-                if(this._slideshowMode && this._slideshowMode != "loop" && !signal.aborted)
-                    this._skipSlideAfter(5000);
+                this._loadErrorBox.show("Couldn't load the full image", {
+                    onretry: () => this._refreshFromMediaInfo(),
+                });
                 return;
             }
-
-            signal.throwIfAborted();
         }
 
         // Wait for any transitions to complete before switching to the full image, so we don't
@@ -520,6 +541,31 @@ export default class ViewerImages extends Viewer
             this.ready.accept(true);
             this._refreshAnimation();
         }
+    }
+
+    // Wait for the main image to download.  If it fails, try again a few times.  Return true if it's loaded.
+    async _waitForMainImage({ signal })
+    {
+        return await retryUntilLoaded(async(attempt) => {
+            if(attempt > 0)
+                this._imageContainer.reloadMainImage();
+
+            // Don't pass our abort signal to waitForImageLoad, since it'll clear the image on
+            // cancellation.  We don't want that here, since it'll interfere if we're just refreshing
+            // and we'll clear the image ourselves when we're actually shut down.
+            await helpers.other.waitForImageLoad(this._imageContainer.mainImage);
+            if(signal.aborted)
+                return false;
+
+            let loaded = !this._imageContainer.mainImageFailed;
+
+            // If we don't have anything to show in a slideshow, move on.  Wait a bit, so we don't skip
+            // through everything if we're offline.
+            if(!loaded && attempt == 0 && this._slideshowMode && this._slideshowMode != "loop")
+                this._skipSlideAfter(5000);
+
+            return loaded;
+        }, { signal });
     }
 
     // Go to the next slide if we're still not displaying anything after a while.
@@ -1790,6 +1836,21 @@ class ImagesContainer extends Widget
         this._setImageSource(this.mainImage, imageUrl);
     }
 
+    // Return true if the main image finished loading and isn't valid.
+    get mainImageFailed()
+    {
+        return this.mainImage != null && this.mainImage.hasAttribute("src") &&
+            this.mainImage.complete && this.mainImage.naturalWidth == 0;
+    }
+
+    // Load the main image again after it failed.
+    reloadMainImage()
+    {
+        let url = this.mainImage.getAttribute("src");
+        this.setMainImageUrl(null);
+        this.setMainImageUrl(url);
+    }
+
     // Set the URLs for everything except the main image.
     setImageUrls({ inpaintUrl, translationUrl, previewUrl, regularUrl })
     {
@@ -1813,7 +1874,9 @@ class ImagesContainer extends Widget
 
     get complete()
     {
-        return this.mainImage.complete && this.inpaintImage.complete && this.translationImage.complete;
+        // Browsers say that images are complete if they failed.
+        return !this.mainImageFailed && this.mainImage.complete && this.inpaintImage.complete &&
+            this.translationImage.complete;
     }
 
     decode()
