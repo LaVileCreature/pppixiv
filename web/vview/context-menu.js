@@ -1015,7 +1015,7 @@ export default class ContextMenu extends Widget
                 // Ctrl-F: follow with default privacy
                 // Ctrl-Alt-F: follow privately
                 //
-                // It would be better to check if we're following publically or privately to match the hotkey, but
+                // It would be better to check if we're following publicly or privately to match the hotkey, but
                 // Pixiv doesn't include that information.
                 let followPrivately = null;
                 if(e.altKey)

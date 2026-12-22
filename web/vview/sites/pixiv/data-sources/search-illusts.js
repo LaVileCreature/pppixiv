@@ -483,7 +483,7 @@ class UI extends Widget
         }, {
             // These are our own sorts, which don't need premium.  See popularity-sort.js.
             createOptions: {
-                label: "Popular (free)",
+                label: "Popular",
                 popup: "Search users入り tags from most to least popular, and sort everything found by bookmarks",
                 dataset: { shortLabel: "Popular" },
             },
@@ -492,7 +492,7 @@ class UI extends Widget
         // This doesn't work without any tags.
         ...dataSource._searchTags? [{
             createOptions: {
-                label: "Popular (recent crawl)",
+                label: "Popular recent",
                 popup: "Sort the most recent works by bookmarks",
                 dataset: { shortLabel: "Popular recent" },
             },

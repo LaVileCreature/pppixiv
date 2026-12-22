@@ -144,7 +144,7 @@ class UI extends Widget
                 <div class=box-button-row>
                     <div class=box-button-row>
                         <vv-container class=follows-public-private style="margin-right: 25px;">
-                            ${ helpers.createBoxLink({label: "Public",    popup: "Show publically followed users",   dataType: "public-follows" }) }
+                            ${ helpers.createBoxLink({label: "Public",    popup: "Show publicly followed users",   dataType: "public-follows" }) }
                             ${ helpers.createBoxLink({label: "Private",    popup: "Show privately followed users",   dataType: "private-follows" }) }
                         </vv-container>
 

@@ -39,7 +39,7 @@ export default class DesktopSearchUI extends Widget
                         ${ helpers.createIcon("ppixiv:pixiv") }
                     </a>
 
-                    <div class="main-search-menu-button icon-button popup pixiv-only" data-popup="Search">
+                    <div class="main-search-menu-button icon-button popup pixiv-only" data-popup="Menu">
                         ${ helpers.createIcon("menu") }
                     </div>
 

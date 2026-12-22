@@ -558,7 +558,7 @@ export default class Actions
         }
 
         let userInfo = await ppixiv.userCache.getUserInfo(userId);
-        let message = `Now following ${userInfo.name} ${followPrivately? "privately":"publically"}`;
+        let message = `Now following ${userInfo.name} ${followPrivately? "privately":"publicly"}`;
         ppixiv.message.show(message);
     }
 

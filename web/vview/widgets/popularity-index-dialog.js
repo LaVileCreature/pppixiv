@@ -74,7 +74,7 @@ export default class PopularityIndexDialog extends DialogWidget
             header: "Popularity index",
             template: `
                 <div class=explanation>
-                    An index counts bookmarks ahead of time, so <b>Popular (free)</b> can show works right away.  It's
+                    An index counts bookmarks ahead of time, so <b>Popular</b> can show works right away.  It's
                     also used by searches that add tags or filters to it.  It's created in the background while
                     any Pixiv tab is open, and continues later if you close them.
                 </div>
@@ -423,6 +423,8 @@ class IndexRow extends Widget
             let result = await ConfirmPrompt.prompt({
                 header: "Delete this index?",
                 text: `${this._index.tags || "Any tag"}: ${this._workCount.toLocaleString()} counted works`,
+                yes: "Delete",
+                no: "Cancel",
             });
             if(!result)
                 return;

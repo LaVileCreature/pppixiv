@@ -2,9 +2,9 @@
 
 The Sort menu in tag searches has two extra entries:
 
-- **Popular (free)** searches `<tags> 100000users入り`, `<tags> 50000users入り` and so on down to 50,
+- **Popular** searches `<tags> 100000users入り`, `<tags> 50000users入り` and so on down to 50,
   then a few pages of the regular search.
-- **Popular (recent crawl)** sorts the most recent works, up to 20 pages (1,200). Combine it with Time
+- **Popular recent** sorts the most recent works, up to 20 pages (1,200). Combine it with Time
   for "top this week".
 
 Results are shown as soon as the first dozen works are counted. Searching and counting continue in the
@@ -56,13 +56,13 @@ requested again when Pixiv stops limiting requests, and once more at the end.
 
 ## Without tags
 
-**Popular (free)** also works with an empty search. It searches only for the users入り tags, which finds works
+**Popular** also works with an empty search. It searches only for the users入り tags, which finds works
 from all of Pixiv. This finds a lot of works, so use Time and **# Bookmarks** with it, or an index. There's no
 regular search without a tag, so works that nobody has tagged aren't found.
 
 ## Popularity index
 
-**Index** in a tag search counts bookmarks ahead of time. **Popular (free)** then shows those works right away,
+**Index** in a tag search counts bookmarks ahead of time. **Popular** then shows those works right away,
 and only searches for what the index doesn't have. Choose:
 
 - **Tags:** any search, or nothing for all of Pixiv.
@@ -86,7 +86,7 @@ An index is used by every search that it has the works for:
   the search continues normally, without counting works in the index again. An index without tags is used by all
   searches. This isn't possible for searches with "or" or parentheses, unless they're the same as the index.
 
-It isn't used for title and caption searches, or by **Popular (recent crawl)**.
+It isn't used for title and caption searches, or by **Popular recent**.
 
 Counts in an index get old. The first 120 works are counted again when they're shown if they need it, and
 **Update** does this for the rest, along with looking for new works.

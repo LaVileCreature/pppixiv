@@ -38,7 +38,7 @@ function getMainSearchMenuOptions()
             ...options,
             [
                 { label: "Bookmarks",          icon: "favorite",    url: `/users/${ppixiv.pixivInfo.userId}/bookmarks/artworks#ppixiv` },
-                { label: "all",                                     url: `/users/${ppixiv.pixivInfo.userId}/bookmarks/artworks#ppixiv` },
+                { label: "All",                                     url: `/users/${ppixiv.pixivInfo.userId}/bookmarks/artworks#ppixiv` },
                 { label: "Public",                                  url: `/users/${ppixiv.pixivInfo.userId}/bookmarks/artworks#ppixiv?show-all=0` },
                 { label: "Private",                                 url: `/users/${ppixiv.pixivInfo.userId}/bookmarks/artworks?rest=hide#ppixiv?show-all=0` },
             ], [
@@ -56,7 +56,7 @@ function getMainSearchMenuOptions()
         { label: "Recommended works",      icon: "ppixiv:suggestions", url: "/discovery#ppixiv" },
         { label: "Recommended users",      icon: "ppixiv:suggestions", url: "/discovery/users#ppixiv" },
         { label: "Completed requests",     icon: "request_page",    url: "/request/complete/illust#ppixiv" },
-        { label: "Users",                  icon: "search",          url: "/search_user.php#ppixiv" },
+        { label: "Search users",           icon: "search",          url: "/search_user.php#ppixiv" },
     ];
 
     return options;

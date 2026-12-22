@@ -456,7 +456,7 @@ class UI extends Widget
             createOptions: { label: "Works" },
             setupOptions:  { urlFormat, fields: {"/type": "artworks"} },
         }, {
-            createOptions: { label: "Illusts" },
+            createOptions: { label: "Illustrations" },
             setupOptions:  { urlFormat, fields: {"/type": "illustrations"} },
         }, {
             createOptions: { label: "Manga" },
