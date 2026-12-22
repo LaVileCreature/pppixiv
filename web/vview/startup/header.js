@@ -6,6 +6,7 @@
 // @homepage    https://github.com/ppixiv/ppixiv
 // @match       https://*.pixiv.net/*
 // @run-at      document-start
+// @noframes
 // @icon        https://ppixiv.org/ppixiv.png
 // @grant       GM.xmlHttpRequest
 // @grant       GM.setValue

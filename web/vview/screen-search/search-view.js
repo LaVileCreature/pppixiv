@@ -239,7 +239,16 @@ export default class SearchView extends Widget
         // This caches the results of isMediaIdExpanded.
         this._mediaIdExpandedCache = null;
 
-        let resizeObserver = new ResizeObserver(() => this.refreshImages({cause: "resize"}));
+        // Only the width affects the layout.  The height of thumbnailBox changes whenever we add thumbnails.
+        let widths = new Map();
+        let resizeObserver = new ResizeObserver((entries) => {
+            let changed = entries.filter(({ target, contentRect }) => widths.get(target) != contentRect.width);
+            for(let { target, contentRect } of changed)
+                widths.set(target, contentRect.width);
+
+            if(changed.length > 0)
+                this.refreshImages({cause: "resize"});
+        });
         resizeObserver.observe(this.scrollContainer);
         resizeObserver.observe(this.thumbnailBox);
 
@@ -1598,8 +1607,7 @@ export default class SearchView extends Widget
         // won't actually fit.  Get the bounding box instead, which isn't rounded.
         // let containerWidth = container.parentNode.clientWidth;
         let containerWidth = Math.floor(this.root.getBoundingClientRect().width);
-        let containerHeight = Math.floor(this.scrollContainer.getBoundingClientRect().height);
-        
+
         let columns = containerWidth / desiredSize;
         columns = Math.floor(columns);
         columns = Math.max(columns, 1);
@@ -1623,7 +1631,7 @@ export default class SearchView extends Widget
 
         return {
             thumbnailStyle, padding, thumbWidth, thumbHeight,
-            containerWidth, containerHeight,
+            containerWidth,
             desiredPixels,
 
             // This list just forces a refresh if any values inside it change.
