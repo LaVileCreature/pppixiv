@@ -159,7 +159,7 @@ export default class Settings extends EventTarget
             // Recover from invalid values in storage.
             console.warn(e);
             console.log("Removing invalid setting:", result);
-            delete storage.storage_key;
+            delete storage[settingKey];
             return defaultValue;
         }
     }

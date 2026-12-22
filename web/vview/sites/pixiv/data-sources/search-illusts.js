@@ -468,7 +468,7 @@ class UI extends Widget
             // These are our own sorts, which don't need premium.  See popularity-sort.js.
             createOptions: {
                 label: "Popular (free)",
-                popup: "Search users入り tags from most to least popular, and sort each group by bookmarks",
+                popup: "Search users入り tags from most to least popular, and sort everything found by bookmarks",
                 dataset: { shortLabel: "Popular" },
             },
             setupOptions: { fields: {order: null, "#popsort": "hybrid"} }

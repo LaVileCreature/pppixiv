@@ -5,7 +5,7 @@ Pixiv's interface with a better image viewer. ppixiv is made by its
 [original authors](https://github.com/ppixiv/ppixiv/graphs/contributors), and this repository keeps
 their full history. This version isn't affiliated with them, so please don't report its bugs to them.
 
-It's based on ppixiv r258.
+It's based on ppixiv r258. The original readme is in [docs/ppixiv-readme.md](docs/ppixiv-readme.md).
 
 ## What's different
 
