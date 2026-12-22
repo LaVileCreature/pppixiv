@@ -52,6 +52,7 @@ export class TagSearchBoxWidget extends widget
                     inputElement: this.root,
                     parent: this,
                     savedPosition: this._savedDropdownPosition,
+                    onnavigate: () => this._dropdownOpener.visible = false,
                     textPrompt: (args) => this.textPrompt(args),
                     confirmPrompt: (args) => this.confirmPrompt(args),
                     ...options,
@@ -159,7 +160,8 @@ export class TagSearchBoxWidget extends widget
 
 class TagSearchDropdownWidget extends widget
 {
-    constructor({inputElement, savedPosition, textPrompt, confirmPrompt, ...options})
+    // onnavigate is called when a search is clicked and we should be closed.
+    constructor({inputElement, savedPosition, onnavigate, textPrompt, confirmPrompt, ...options})
     {
         super({...options, template: `
             <div class="search-history input-dropdown" tabindex=1>
@@ -184,6 +186,7 @@ class TagSearchDropdownWidget extends widget
         this._autocompleteCache = new Map();
         this._disableAutocompleteUntil = 0;
         this.savedPosition = savedPosition;
+        this._onnavigate = onnavigate;
         this.textPrompt = textPrompt;
         this.confirmPrompt = confirmPrompt;
 
@@ -439,10 +442,10 @@ class TagSearchDropdownWidget extends widget
             }
             else
             {
-                // When a tag link is clicked, hide and also unfocus the input box so clicking it will
+                // When a tag link is clicked, close and also unfocus the input box so clicking it will
                 // reopen us.
                 this._inputElement.blur();
-                this.hide();
+                this._onnavigate();
 
                 // If this is a navigation the input box will be filled automatically, but clicking an
                 // entry matching the current search won't navigate.  Fill in the input box with the search
@@ -539,6 +542,9 @@ class TagSearchDropdownWidget extends widget
                     return; // cancelled
 
                 newTags = newTags.trim();
+                if(newTags == "" || newTags == entry.dataset.tag)
+                    return;
+
                 SavedSearchTags.modifyTag(entry.dataset.tag, newTags);                
                 return;
             }
@@ -596,7 +602,8 @@ class TagSearchDropdownWidget extends widget
                     return;
 
                 let newGroupName = await this.textPrompt({ title: "Rename group:", value: tagSection.groupName });
-                if(newGroupName == null || newGroupName == tagSection.groupName)
+                newGroupName = newGroupName?.trim();
+                if(!newGroupName || newGroupName == tagSection.groupName)
                     return; // cancelled
 
                 SavedSearchTags.renameGroup(tagSection.groupName, newGroupName);
