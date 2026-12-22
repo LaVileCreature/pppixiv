@@ -47,6 +47,9 @@ export const bookmarkCountDefaults = Object.freeze({
     // unreadableTime.  If maxUnreadable works in a row do this, assume we're being limited instead.
     unreadableTime: 60*60*1000,
     maxUnreadable: 4,
+
+    // Remove old counts from storage this often.  This has to read all of them.
+    pruneInterval: 24*60*60*1000,
 });
 
 // Parse a Retry-After header, which is either a number of seconds or a date.  Return the delay
@@ -107,7 +110,6 @@ export default class BookmarkCounts
         this._unreadableInARow = [];
 
         this._successesInARow = 0;
-        this._pruned = false;
 
         // The number of getMany calls that are running, other than ones in the background.
         this._foregroundCalls = 0;
@@ -131,6 +133,10 @@ export default class BookmarkCounts
 
             // The number of requests that have failed since the last successful one.
             failuresInARow: 0,
+
+            // The last time old counts were removed.  This isn't related to rate limiting, but it's also shared
+            // between tabs.
+            prunedAt: 0,
         };
     }
 
@@ -315,13 +321,16 @@ export default class BookmarkCounts
         return results;
     }
 
-    // Remove old entries that will never be used again.  Only do this once.
+    // Remove old entries that will never be used again.
     async _pruneStorage()
     {
-        if(this._pruned)
+        let { prunedAt } = this._loadRate();
+        let age = this._now() - prunedAt;
+        if(age >= 0 && age < this._config.pruneInterval)
             return;
 
-        this._pruned = true;
+        this._rate.prunedAt = this._now();
+        this._saveRate();
         let oldest = this._now() - this._config.maxCacheTime;
         await this._storage?.deleteMatching?.((entry) => !(entry?.fetchedAt >= oldest));
     }

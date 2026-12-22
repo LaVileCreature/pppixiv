@@ -51,6 +51,12 @@ function makeFetcher(respond, { config={}, shared={}, latency=600, ...options }=
         storage: {
             multiGet: async(keys) => keys.map((key) => shared.db[key]),
             multiSet: async(data) => { Object.assign(shared.db, structuredClone(data)); },
+            deleteMatching: async(matches) => {
+                shared.prunes = (shared.prunes ?? 0) + 1;
+                for(let [key, entry] of Object.entries(shared.db))
+                    if(matches(entry))
+                        delete shared.db[key];
+            },
         },
         rateStorage: {
             load: () => shared.rate ?? null,
@@ -265,6 +271,23 @@ test("views are only requested if they're needed", async() => {
     env = makeFetcher(() => ({ status: 500 }), { shared: { db: { 1: { bookmarkCount: 5, fetchedAt: START } } } });
     results = await env.run(env.counts.getMany(makeWorks(1), { needViews: true }));
     assert.equal(results.get("1"), 5);
+});
+
+test("old counts are removed once a day", async() => {
+    let day = 24*60*60*1000;
+    let shared = { db: { old: { bookmarkCount: 1, fetchedAt: START - 40*day }, recent: { bookmarkCount: 1, fetchedAt: START } } };
+    let env = makeFetcher(null, { shared });
+    await env.run(env.counts.getMany(makeWorks(1)));
+    assert.deepEqual(Object.keys(shared.db).sort(), ["1", "recent"]);
+
+    // Load another page.
+    env = makeFetcher(null, { shared });
+    await env.run(env.counts.getMany(makeWorks(2)));
+    assert.equal(shared.prunes, 1);
+
+    env.advance(2*day);
+    await env.run(env.counts.getMany(makeWorks(3)));
+    assert.equal(shared.prunes, 2);
 });
 
 test("deleted works are saved", async() => {
