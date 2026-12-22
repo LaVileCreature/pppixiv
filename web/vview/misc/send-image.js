@@ -450,7 +450,9 @@ export class LinkThisTabPopup extends DialogWidget
     static setup()
     {
         let hideTimer = new Timer(() => {
-            this.visible = false;
+            // The other tab went away without telling us.
+            if(dialog)
+                dialog.visible = false;
         });
         
         let dialog = null;
@@ -586,7 +588,9 @@ export class SendHerePopup extends DialogWidget
         // Show ourself when we see a show-link-tab message and hide if we see a
         // hide-link-tab-message.
         let hideTimer = new Timer(() => {
-            this.visible = false;
+            // The other tab went away without telling us.
+            if(dialog)
+                dialog.visible = false;
         });
 
         let dialog = null;

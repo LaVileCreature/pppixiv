@@ -285,7 +285,7 @@ export default class ImageTranslations extends EventTarget
         };
 
         // If we have overrides for this image, overlay them on top.
-        let overrides = this._mediaIdSettingsOverrides.get(mediaId) ?? {};
+        let overrides = this._mediaIdSettingsOverrides.get(helpers.mediaId.getMediaIdFirstPage(mediaId)) ?? {};
 
         for(let [settingsKey, apiKey] of Object.entries(AllSettings))
             settings[apiKey] = overrides[settingsKey] ?? ppixiv.settings.get(settingsKey);
@@ -316,6 +316,8 @@ export default class ImageTranslations extends EventTarget
     // removes the override.  These aren't stored between sessions.
     getSettingForImage(mediaId, settingName)
     {
+        mediaId = helpers.mediaId.getMediaIdFirstPage(mediaId);
+
         let defaultValue = ppixiv.settings.get(settingName);
         let overrides = this._mediaIdSettingsOverrides.get(mediaId);
         if(overrides == null)
@@ -607,11 +609,11 @@ export default class ImageTranslations extends EventTarget
                 return;
             }
 
-            // mediamodified will be fired when we get a translation, and also if translations
-            // are disabled while we're waiting.
+            // This will be fired when we get a translation, and also if translations are disabled
+            // while we're waiting.
             let cleanupAbort =  new AbortController();
 
-            ppixiv.mediaCache.addEventListener("mediamodified", (e) => {
+            this.addEventListener("translation-urls-changed", (e) => {
                 if(isReady())
                 {
                     cleanupAbort.abort();
