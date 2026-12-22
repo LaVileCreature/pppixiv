@@ -87,6 +87,9 @@ export default class DataSource extends EventTarget
     // it was initialized with.
     get searchUrl() { return this.url; }
 
+    // If the user is filtering results, return the URL to view this without the filters.  Otherwise, return null.
+    get urlWithoutFilters() { return null; }
+
     // This returns the widget class that can be instantiated for this data source's UI.
     get ui() { return null; }
 

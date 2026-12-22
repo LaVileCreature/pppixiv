@@ -193,7 +193,8 @@ export default class SearchView extends Widget
                 </div>
 
                 <div class=no-results hidden>
-                    <div class=message>No results</div>
+                    <div class=message></div>
+                    ${ helpers.createBoxLink({ label: "Reset filters", classes: ["reset-filters"] }) }
                 </div>
 
                 <div class=thumbnails></div>
@@ -219,6 +220,9 @@ export default class SearchView extends Widget
         this._loadStatusBox = this.root.querySelector(".load-status");
         this._loadStatusBox.querySelector(".continue-button").addEventListener("click", this._continueLoading, this._signal);
         this._pageToRetry = null;
+
+        // True if we're loading results at the end of the list, and it's taking long enough to show a message.
+        this._showLoading = false;
 
         // The pages that have something to show, or null if we don't know yet.
         this._pagesWithThumbs = null;
@@ -486,6 +490,8 @@ export default class SearchView extends Widget
             this._stoppedAtHiddenPages = false;
             this._resultsChangedWhileInactive = false;
             this._worksAddedAbove = 0;
+            this._showLoading = false;
+            this.root.querySelector(".no-results").hidden = true;
 
             this.dataSource = dataSource;
 
@@ -565,7 +571,28 @@ export default class SearchView extends Widget
         // Clear any previous error while we try again.
         let loadPromise = this.dataSource.loadPage(loadPage, { cause });
         this._refreshLoadStatus();
-        await loadPromise;
+
+        // If this takes a while, say that we're loading.  Don't do this for pages above the current results, since
+        // the message is at the bottom.
+        let { idList } = this.dataSource;
+        let loadingTimer = null;
+        if(!idList.anyPagesLoaded || loadPage > idList.getLowestLoadedPage())
+        {
+            loadingTimer = realSetTimeout(() => {
+                if(!signal.aborted)
+                    this._setShowLoading(true);
+            }, 300);
+        }
+
+        try {
+            await loadPromise;
+        } finally {
+            realClearTimeout(loadingTimer);
+
+            // If the data source changed while we were loading, this is about the new one.
+            if(!signal.aborted)
+                this._setShowLoading(false);
+        }
 
         // Stop if the data source changed while we were loading.
         signal.throwIfAborted();
@@ -577,7 +604,13 @@ export default class SearchView extends Widget
 
         // If we have no IDs and nothing is loading, the data source is empty (no results).
         if(this.dataSource?.hasNoResults)
+        {
+            let { urlWithoutFilters } = this.dataSource;
+            noResults.querySelector(".message").innerText = urlWithoutFilters? "No results with these filters":"No results";
+            noResults.querySelector(".reset-filters").hidden = urlWithoutFilters == null;
+            noResults.querySelector(".reset-filters").href = urlWithoutFilters ?? "";
             noResults.hidden = false;
+        }
 
         // See if there's another page we want to load.  This is async, since the current
         // loadDataSourcePage call should complete as soon as we've loaded a single page.
@@ -588,14 +621,23 @@ export default class SearchView extends Widget
         })();
     }
 
-    // If we stopped loading before the end of the results, say why at the end of the list.
+    _setShowLoading(value)
+    {
+        this._showLoading = value;
+        this._refreshLoadStatus();
+    }
+
+    // Show if we're loading at the end of the list.  If we stopped loading before the end of the results, say why.
     _refreshLoadStatus()
     {
         let message = null, button = null;
         let error = this.dataSource?.failedPages.values().next().value;
-        if(error != null)
+        if(this._showLoading)
+            message = "Loading...";
+        else if(error != null)
         {
-            message = `Couldn't load more results: ${error.message ?? error}`;
+            let what = this.dataSource.idList.getFirstId() == null? "results":"more results";
+            message = `Couldn't load ${what}: ${error.message ?? error}`;
             button = "Retry";
         }
         else if(this._stoppedAtHiddenPages)

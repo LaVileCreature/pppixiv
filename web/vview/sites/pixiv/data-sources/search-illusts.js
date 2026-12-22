@@ -94,6 +94,13 @@ export default class DataSource_Search extends DataSource
         return super.hasNoResults;
     }
 
+    get urlWithoutFilters()
+    {
+        if(!searchHasFilters(this.url) && !this._hideBookmarked)
+            return null;
+        return getSearchUrlWithoutFilters(this.url);
+    }
+
     get _searchTags()
     {
         return helpers.pixiv.getSearchTagsFromUrl(this.url);
@@ -475,7 +482,7 @@ class UI extends Widget
             // These are our own sorts, which don't need premium.  See popularity-sort.js.
             createOptions: {
                 label: "Popular",
-                explanation: "Everything with a users入り tag, sorted by bookmarks",
+                explanation: "The most bookmarked works of all time",
                 dataset: { shortLabel: "Popular" },
             },
             setupOptions: { fields: {order: null, "#popsort": "hybrid"} }
@@ -484,7 +491,7 @@ class UI extends Widget
         ...dataSource._searchTags? [{
             createOptions: {
                 label: "Popular recent",
-                explanation: "The newest works, sorted by bookmarks",
+                explanation: "The most bookmarked of the newest works",
                 dataset: { shortLabel: "Popular recent" },
             },
             setupOptions: { fields: {order: null, "#popsort": "crawl"} }
