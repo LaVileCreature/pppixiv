@@ -38,6 +38,19 @@ export function splitExcludedTags(search)
     };
 }
 
+// Return the normalized tags in a search as { tags, excludedTags }, or null if it has "or" or parentheses.
+export function getSearchTerms(search)
+{
+    let words = parseSearch(search);
+    if(words.some(({ grouped }) => grouped))
+        return null;
+
+    return {
+        tags: words.filter(({ excluded }) => !excluded).map(({ tag }) => tag),
+        excludedTags: words.filter(({ excluded }) => excluded).map(({ tag }) => tag),
+    };
+}
+
 // Return true if a work has any of the tags returned by splitExcludedTags.
 export function hasExcludedTags(workTags, excludedTags)
 {

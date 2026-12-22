@@ -17,6 +17,7 @@ import ExtraCache from '/vview/misc/extra-cache.js';
 import { helpers, addWheelEventTimeDeltas, PointerEventMovement } from '/vview/misc/helpers.js';
 import * as Recaptcha from '/vview/util/recaptcha.js';
 import NewWorks from '/vview/misc/new-works.js';
+import PopularityIndexes from '/vview/sites/pixiv/popularity-indexes.js';
 import KeyStorage from '/vview/misc/key-storage.js';
 import * as Hooks from '/vview/util/hooks.js';
 import ExtraImageData from '/vview/misc/extra-image-data.js';
@@ -70,6 +71,7 @@ export default class App
         ppixiv.guessImageUrl = new GuessImageURL();
         ppixiv.muting = new Muting();
         ppixiv.newWorks = new NewWorks({ storage: new KeyStorage("ppixiv-new-works") });
+        ppixiv.popularityIndexes = new PopularityIndexes();
         ppixiv.imageTranslations = new ImageTranslations();
 
         // Viewed works used to be remembered here.  Delete what was stored.
@@ -242,6 +244,10 @@ export default class App
 
         // Create the data source for this page.
         this.setCurrentDataSource({ cause: "initialization" });
+
+        // Continue creating popularity indexes.  Wait a bit, so it doesn't slow down loading the page.
+        if(!ppixiv.native)
+            realSetTimeout(() => ppixiv.popularityIndexes.start(), 5000);
     };
 
     // Pixiv puts listeners on popstate which we can't always remove, and can get confused and reload

@@ -12,6 +12,9 @@ It's based on ppixiv r258. The original readme is in [docs/ppixiv-readme.md](doc
 - **Popular:** sorts a search by bookmark count without Pixiv Premium. Results show right away and are
   sorted again as more bookmark counts come in.
 - **Popular recent:** does the same, but only looks at recent works.
+- **Index:** counts bookmarks ahead of time, with or without a tag and over any period, so Popular shows works
+  right away. It runs in the background and can be paused.
+- **Popular** also works without any tag, to find the most popular works on Pixiv.
 - **# Bookmarks** and **Hide bookmarked:** filters that work without Premium in these two sorts.
 - **Rank by:** orders them by bookmarks per day or per view instead, to find works that are getting
   popular.

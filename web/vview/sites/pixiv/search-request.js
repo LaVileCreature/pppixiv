@@ -79,14 +79,14 @@ export function getSearchRequest(searchUrl, { tags, page, apiArgs={} })
     return { url, args, excludedTags };
 }
 
-// Return the works in a search response, and the number of pages in the search.
+// Return the works in a search response, and the number of pages and works in the search.
 //
 // /ajax/search/illustrations returns results in body.illust.
 // /ajax/search/artworks returns results in body.illustManga.
 // /ajax/search/manga returns results in body.manga.
 export function getSearchResults({ body }, { excludedTags=[] }={})
 {
-    let { data, lastPage } = body.illust || body.illustManga || body.manga;
+    let { data, lastPage, total } = body.illust || body.illustManga || body.manga;
     data = data.filter(({ tags }) => !hasExcludedTags(tags ?? [], excludedTags));
-    return { data, lastPage };
+    return { data, lastPage, total };
 }

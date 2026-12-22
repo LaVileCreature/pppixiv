@@ -166,24 +166,29 @@ export default class Muting extends EventTarget
         if(!hideAi && !hideMuted)
             return null;
 
-        // This can be called for a lot of works, so only read the mute lists once.
-        let extraMutes = this.extraMutes;
-        let getExtraMutes = (muteType) => extraMutes.filter(({ type }) => type == muteType).map(({ value }) => value);
-        let mutedTags = new Set([...this._mutedTags, ...getExtraMutes("tag")]);
-        let mutedUserIds = new Set([...this._mutedUserIds, ...getExtraMutes("user")].map((userId) => userId.toString()));
-        mutedUserIds.delete(viewingUserId?.toString());
-
+        let isMuted = this.getMutedFilter({ viewingUserId });
         return (mediaInfo) =>
         {
             if(mediaInfo == null)
                 return false;
             if(hideAi && mediaInfo.aiType == 2)
                 return true;
-            if(!hideMuted)
-                return false;
-            return mutedUserIds.has(mediaInfo.userId?.toString()) ||
-                (mediaInfo.tagList ?? []).some((tag) => mutedTags.has(tag.tag ?? tag));
+            return hideMuted && isMuted(mediaInfo);
         };
+    }
+
+    // Return a function that takes media info and returns true if its artist or any of its tags are muted.  This
+    // is faster than isUserIdMuted and anyTagMuted for a lot of works, since it only reads the mute lists once.
+    getMutedFilter({ viewingUserId=null }={})
+    {
+        let extraMutes = this.extraMutes;
+        let getExtraMutes = (muteType) => extraMutes.filter(({ type }) => type == muteType).map(({ value }) => value);
+        let mutedTags = new Set([...this._mutedTags, ...getExtraMutes("tag")]);
+        let mutedUserIds = new Set([...this._mutedUserIds, ...getExtraMutes("user")].map((userId) => userId.toString()));
+        mutedUserIds.delete(viewingUserId?.toString());
+
+        return ({ userId, tagList }) => mutedUserIds.has(userId?.toString()) ||
+            (tagList ?? []).some((tag) => mutedTags.has(tag.tag ?? tag));
     }
 
     // Return true if the user is able to add to the Pixiv mute list.

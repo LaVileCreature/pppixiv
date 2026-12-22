@@ -3,16 +3,55 @@
 import KeyStorage from '/vview/misc/key-storage.js';
 import BookmarkCounts from '/vview/misc/bookmark-counts.js';
 import PopularitySort, { getRankLabel, rankModes } from '/vview/sites/pixiv/data-sources/popularity-sort.js';
+import { backgroundSleep } from '/vview/misc/background-sleep.js';
 import { helpers } from '/vview/misc/helpers.js';
+
+// True if the page is probably being closed or reloaded.
+let _leavingPage = false;
+function watchForLeavingPage()
+{
+    window.addEventListener("beforeunload", () => {
+        _leavingPage = true;
+
+        // If we're still here after this, the user cancelled it or it was a download.
+        realSetTimeout(() => _leavingPage = false, 5000);
+    });
+}
+
+// Requests are cancelled when the page is closed, which looks the same as a connection error.  Rate limiting
+// is shared with other tabs and remembered after reloading, so don't return these errors to BookmarkCounts.
+async function ignoreErrorsWhenLeaving(promise)
+{
+    try {
+        return await promise;
+    } catch(e) {
+        if(_leavingPage)
+            await helpers.other.sleep(5000);
+        throw e;
+    }
+}
+
+// Make a request for BookmarkCounts.
+async function fetchBookmarkCount(...args)
+{
+    let response = await ignoreErrorsWhenLeaving((window.realFetch ?? window.fetch)(...args));
+    let { status, ok, headers } = response;
+    return { status, ok, headers, json: () => ignoreErrorsWhenLeaving(response.json()) };
+}
 
 // This is shared by everything, so it all uses the same cache and rate limiting.
 let _bookmarkCounts = null;
-function getBookmarkCounts()
+export function getBookmarkCounts()
 {
+    if(_bookmarkCounts != null)
+        return _bookmarkCounts;
+
+    watchForLeavingPage();
+
     const rateKey = "ppixiv-bookmark-count-rate";
-    _bookmarkCounts ??= new BookmarkCounts({
-        fetch: (...args) => (window.realFetch ?? window.fetch)(...args),
-        sleep: (ms, options) => helpers.other.sleep(ms, options),
+    _bookmarkCounts = new BookmarkCounts({
+        fetch: fetchBookmarkCount,
+        sleep: backgroundSleep,
         storage: new KeyStorage("ppixiv-bookmark-counts"),
 
         // Pixiv limits requests by IP, so share this between tabs.
@@ -68,6 +107,10 @@ export default class PopularityPages
         // Return true if a work should be left out, in addition to ones that are always hidden.
         isHidden=(mediaInfo) => false,
 
+        // Get works from popularity indexes: getIndexedWorks({ signal }).  This is the same as PopularitySort's
+        // getKnownWorks, but works are in the format in popularity-index.js.
+        getIndexedWorks=null,
+
         // Other options for PopularitySort.
         ...sortOptions
     })
@@ -80,6 +123,13 @@ export default class PopularityPages
         // The sorted results so far, and the same works by media ID.
         this._works = [];
         this._worksByMediaId = new Map();
+
+        // Media IDs from indexes that turned out to be deleted or hidden once we loaded their media info.
+        this._removedMediaIds = new Set();
+
+        // True while _updateDataSource is loading media info, and if it needs to run again after that.
+        this._updatingDataSource = false;
+        this._updateDataSourceAgain = false;
 
         // The sort that's running in the background, as { signal }, or null if it isn't running.
         this._running = null;
@@ -113,6 +163,10 @@ export default class PopularityPages
             },
             getCounts: (works, options) => bookmarkCounts.getMany(works, { ...options, needViews }),
             getViewCount: (illustId) => bookmarkCounts.getViewCount(illustId),
+            getKnownWorks: async(options) => {
+                let { works=[], sources=new Map() } = await getIndexedWorks?.(options) ?? { };
+                return { works: this._getKnownWorks(works), sources };
+            },
             getCountsPausedUntil: () => bookmarkCounts.pausedUntil,
             onStatus: (status) => this._showStatus(status),
             sleep: (ms, options) => helpers.other.sleep(ms, options),
@@ -171,8 +225,16 @@ export default class PopularityPages
 
         let { signal } = this._abort;
         let start = (page-1) * worksPerPage;
-        while(this._works.length <= start && !this._sort.finished)
+        while(true)
         {
+            // Works from indexes don't have media info yet.  This can remove some of them, and the order can
+            // change while we wait, so check what we have after it.
+            await this._loadMediaInfo(page * worksPerPage);
+            if(this._getMissingMediaInfo(page * worksPerPage).length > 0)
+                continue;
+            if(this._works.length > start || this._sort.finished)
+                break;
+
             if(this._error != null)
                 throw this._error;
 
@@ -218,15 +280,14 @@ export default class PopularityPages
     // PopularitySort has new results.
     _update(works)
     {
-        this._works = works;
-        this._worksByMediaId = new Map(works.map((work) => [work.mediaId, work]));
+        this._setWorks(works);
 
         if(this._sort.finished)
         {
             this._hideProgress();
 
             let { type, oldestDate } = this._finishedStatus ?? { };
-            let count = works.length.toLocaleString();
+            let count = this._works.length.toLocaleString();
             if(type == "coverage")
                 this.showMessage(`Sorted ${count} works back to ${new Date(oldestDate).toLocaleDateString()}`);
             else if(type == "gave-up")
@@ -239,9 +300,85 @@ export default class PopularityPages
         this._notify();
     }
 
-    // Replace the pages the data source has loaded with the new order.  Pages it hasn't loaded yet are added
-    // by loadPage.
-    _updateDataSource()
+    _setWorks(works)
+    {
+        if(this._removedMediaIds.size > 0)
+            works = works.filter(({ mediaId }) => !this._removedMediaIds.has(mediaId));
+
+        this._works = works;
+        this._worksByMediaId = new Map(works.map((work) => [work.mediaId, work]));
+    }
+
+    // Return the media IDs of the first count works that we don't have media info for.
+    _getMissingMediaInfo(count)
+    {
+        return this._works.slice(0, count).map(({ mediaId }) => mediaId).filter((mediaId) => {
+            return ppixiv.mediaCache.getMediaInfoSync(mediaId, { full: false }) == null;
+        });
+    }
+
+    // Load media info for the first count works.  Works that don't exist anymore or shouldn't be shown are
+    // removed, which moves others up, so repeat this until we have all of them.
+    async _loadMediaInfo(count)
+    {
+        let mediaIds;
+        while((mediaIds = this._getMissingMediaInfo(count)).length > 0)
+        {
+            // This works for any artist's works, and includes the user's bookmarks.
+            let { userId } = ppixiv.pixivInfo;
+            for(let start = 0; start < mediaIds.length; start += worksPerPage)
+                await ppixiv.mediaCache.batchGetMediaInfoPartial(mediaIds.slice(start, start + worksPerPage), { userId });
+
+            // The index doesn't know if the user bookmarked a work since it was created.
+            let loaded = this._getWorks(mediaIds);
+
+            // If this didn't return anything at all, something is probably wrong with Pixiv.  Stop, so we don't
+            // go through the whole index.
+            if(loaded.length == 0 && mediaIds.length >= 20)
+                throw new Error("Couldn't load works from the popularity index");
+
+            let shown = new Set(loaded.filter(({ hidden }) => !hidden).map(({ mediaId }) => mediaId));
+            for(let mediaId of mediaIds)
+            {
+                if(!shown.has(mediaId))
+                    this._removedMediaIds.add(mediaId);
+            }
+            this._setWorks(this._works);
+        }
+    }
+
+    // Replace the pages the data source has loaded with the new order.  If we don't have media info for all of
+    // them, load it first.
+    async _updateDataSource()
+    {
+        if(this._updatingDataSource)
+        {
+            this._updateDataSourceAgain = true;
+            return;
+        }
+
+        this._updatingDataSource = true;
+        try {
+            do
+            {
+                this._updateDataSourceAgain = false;
+
+                // Do this without waiting if we can.
+                let count = this._dataSource.idList.getHighestLoadedPage() * worksPerPage;
+                if(this._getMissingMediaInfo(count).length > 0)
+                    await this._loadMediaInfo(count);
+                this._replaceDataSourcePages();
+            } while(this._updateDataSourceAgain);
+        } catch(e) {
+            // Leave the current results alone.  This is tried again on the next update.
+            console.error("Couldn't load works from the popularity index:", e);
+        } finally {
+            this._updatingDataSource = false;
+        }
+    }
+
+    // Replace the pages the data source has loaded.  Pages it hasn't loaded yet are added by loadPage.
+    _replaceDataSourcePages()
     {
         let dataSource = this._dataSource;
         let { idList } = dataSource;
@@ -249,7 +386,15 @@ export default class PopularityPages
         if(lastPage == 0)
             return;
 
-        let mediaIds = this._works.map(({ mediaId }) => mediaId);
+        // Pages can be loaded while we're loading media info.  They're already in the current order.
+        let count = lastPage * worksPerPage;
+        if(this._getMissingMediaInfo(count).length > 0)
+        {
+            this._updateDataSourceAgain = true;
+            return;
+        }
+
+        let mediaIds = this._works.slice(0, count).map(({ mediaId }) => mediaId);
 
         // DataSource.addPage adds the work the user opened to the first page if it isn't in the results.  If it
         // still isn't, keep it, so the user can still move to other works from it.
@@ -285,16 +430,41 @@ export default class PopularityPages
             if(mediaInfo == null)
                 continue;
 
+            // Leave out muted works, so we don't look up bookmark counts for them.  If we're viewing an
+            // artist, only do this for muted tags.
             let { illustId, createDate, tagList, userId } = mediaInfo;
             works.push({
                 illustId, mediaId, createDate,
-
-                // Leave out muted works, so we don't look up bookmark counts for them.  If we're viewing an
-                // artist, only do this for muted tags.
                 hidden: ppixiv.muting.anyTagMuted(tagList) != null ||
                     (ppixiv.muting.isUserIdMuted(userId) && userId != viewingUserId) ||
                     isHiddenBySettings?.(mediaInfo) ||
                     this._isHidden(mediaInfo),
+            });
+        }
+        return works;
+    }
+
+    // Get works for PopularitySort's getKnownWorks from works in an index.  Hidden works are left out.
+    _getKnownWorks(indexedWorks)
+    {
+        let bookmarkCounts = getBookmarkCounts();
+        let isMuted = ppixiv.muting.getMutedFilter();
+        let isHiddenBySettings = ppixiv.muting.getHiddenFilter();
+        let works = [];
+        for(let work of indexedWorks)
+        {
+            let { illustId, createDate, tags, userId, aiType, bookmarked, tier, bookmarkCount, viewCount } = work;
+            let mediaId = helpers.mediaId.fromIllustId(illustId);
+
+            // If we've already loaded this work, what we know about it is newer.
+            let mediaInfo = ppixiv.mediaCache.getMediaInfoSync(mediaId, { full: false }) ??
+                { illustId, createDate, tagList: tags, userId, aiType, bookmarkData: bookmarked? { }:null };
+            if(isMuted(mediaInfo) || isHiddenBySettings?.(mediaInfo) || this._isHidden(mediaInfo))
+                continue;
+
+            works.push({
+                illustId, mediaId, createDate, tier, bookmarkCount, viewCount,
+                expired: bookmarkCount == null || bookmarkCounts.isExpired(work, work),
             });
         }
         return works;

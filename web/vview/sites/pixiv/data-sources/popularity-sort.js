@@ -14,6 +14,9 @@
 //
 // If a search has very few results, we don't need any of this and just sort everything.
 //
+// Works that are already in a popularity index are shown right away.  If the index has everything that a tag
+// would find, we only need to look for works that are newer than the index.  See popularity-index.js.
+//
 // This doesn't depend on the rest of the application, so it can be tested with node --test.
 
 export const popularitySortDefaults = Object.freeze({
@@ -48,6 +51,9 @@ export const popularitySortDefaults = Object.freeze({
     // once per updateInterval.
     firstUpdateItems: 12,
     updateInterval: 1500,
+
+    // Works from an index can have old counts.  Count this many of the first ones again.
+    recountKnownWorks: 120,
 });
 
 // Return the search for a tier.  Pixiv applies this to the whole search, even if it contains "or".
@@ -143,6 +149,23 @@ export default class PopularitySort
         // If true, load the whole regular search after the tiers, and not just tailMaxPages.
         loadWholeSearch=false,
 
+        // If false, only use tiers.  This is for searches without any tags, which don't work without them.
+        useRegularSearch=true,
+
+        // Get works that are already counted, and what doesn't need to be searched for because of that:
+        //
+        // {
+        //     works: [{
+        //         illustId, mediaId, createDate, tier, bookmarkCount, viewCount,
+        //         expired,     // true if the count is old
+        //     }],
+        //     sources,         // a Map from tiers to { knownUntil, skip }.  The regular search is null.
+        // }
+        //
+        // We have everything in a source that was posted before knownUntil.  If skip is true, we have
+        // everything in it.
+        getKnownWorks=async({ signal }) => ({ works: [], sources: new Map() }),
+
         // How to order works: one of rankModes.
         rank="bookmarks",
 
@@ -190,6 +213,8 @@ export default class PopularitySort
         this._getCounts = getCounts;
         this._getViewCount = getViewCount;
         this._getCountsPausedUntil = getCountsPausedUntil;
+        this._getKnownWorks = getKnownWorks;
+        this._useRegularSearch = useRegularSearch;
         this._rank = rank;
         this._now = now;
         this._sleep = sleep;
@@ -208,12 +233,9 @@ export default class PopularitySort
                 this._sources.push({ tier, maxPages: Infinity });
         }
 
-        if(mode == "crawl")
-            this._sources.push({ tier: null, maxPages: crawlMaxPages });
-        else if(loadWholeSearch)
-            this._sources.push({ tier: null, maxPages: Infinity });
-        else if(tailMaxPages > 0)
-            this._sources.push({ tier: null, maxPages: tailMaxPages });
+        let regularMaxPages = mode == "crawl"? crawlMaxPages:loadWholeSearch? Infinity:tailMaxPages;
+        if(useRegularSearch && regularMaxPages > 0)
+            this._sources.push({ tier: null, maxPages: regularMaxPages });
 
         // The next page to load, the number of pages in that source if we know it, and the number of empty
         // pages in a row we've seen in it.
@@ -221,6 +243,12 @@ export default class PopularitySort
 
         // True if we've found any works in tiers.
         this._foundTiers = false;
+
+        // True once we've added works that were already counted.  See _addKnownWorks.
+        this._addedKnownWorks = false;
+
+        // Works from _addKnownWorks with old counts that we haven't counted again yet.
+        this._expiredWorks = [];
 
         // True if we've checked the size of the search.  See _checkSearchSize.
         this._checkedSearchSize = false;
@@ -307,8 +335,19 @@ export default class PopularitySort
 
     async _runInner({ signal })
     {
-        if(this._mode == "hybrid" && !this._checkedSearchSize)
+        // Show works we already have first.
+        if(!this._addedKnownWorks)
+            await this._addKnownWorks({ signal });
+
+        if(this._mode == "hybrid" && this._useRegularSearch && !this._checkedSearchSize)
             await this._checkSearchSize({ signal });
+
+        // Update old counts of works near the top.
+        if(this._expiredWorks.length > 0)
+        {
+            await this._countWorks(this._expiredWorks, { signal });
+            this._expiredWorks = [];
+        }
 
         // The regular search includes a few popular works, which are often missing users入り tags.
         if(!this._countedPopularWorks)
@@ -338,6 +377,42 @@ export default class PopularitySort
         this._changed = true;
     }
 
+    // Add works that were already counted, and skip searches that wouldn't find anything else.
+    async _addKnownWorks({ signal })
+    {
+        let { works, sources } = await this._getKnownWorks({ signal });
+        signal?.throwIfAborted();
+        this._addedKnownWorks = true;
+
+        let expired = new Set();
+        for(let { expired: isExpired, ...work } of works)
+        {
+            this._works.set(work.illustId, work);
+            if(isExpired)
+                expired.add(work.illustId);
+        }
+
+        // If we have everything in the regular search, it has everything that tiers would find.
+        if(sources.has(null) && this._useRegularSearch)
+            this._sources = [{ tier: null, maxPages: Infinity }];
+
+        this._sources = this._sources.filter(({ tier }) => !sources.get(tier)?.skip);
+        for(let source of this._sources)
+            source.knownUntil = sources.get(source.tier)?.knownUntil ?? null;
+
+        if(works.length == 0)
+            return;
+
+        this._sorted = null;
+        this._changed = true;
+        this._foundTiers = true;
+        this._expiredWorks = this.works.slice(0, this._config.recountKnownWorks).filter(({ illustId }) => expired.has(illustId));
+
+        // There can be a lot of these.  Store them in order, so sorting them again is fast.
+        this._works = new Map([...this.works, ...this._works.values()].map((work) => [work.illustId, work]));
+        this._report({ force: true });
+    }
+
     // Use the size of the regular search to decide what to load.
     async _checkSearchSize({ signal })
     {
@@ -356,7 +431,7 @@ export default class PopularitySort
             this._sources = [{ tier: null, maxPages: lastPage }];
             this._usingTiers = false;
         }
-        else if(tail != null && lastPage <= smallMaxPages)
+        else if(tail != null && tail.knownUntil == null && lastPage <= smallMaxPages)
             tail.maxPages = Math.max(tail.maxPages, lastPage);
     }
 
@@ -399,6 +474,10 @@ export default class PopularitySort
                 this._oldestDate = result.works[result.works.length-1].createDate;
                 this._reachedMaxPages = reachedMaxPages;
             }
+
+            // Stop if we already have everything before this.
+            if(source.knownUntil != null && Date.parse(result.works.at(-1).createDate) < source.knownUntil)
+                lastPage = page;
 
             let visible = result.works.filter(({ hidden }) => !hidden);
             this._hiddenPages = visible.length == 0? this._hiddenPages + 1:0;
@@ -444,10 +523,12 @@ export default class PopularitySort
                 return;
 
             waiting.delete(illustId);
+
+            // If we couldn't get a count, we may still have an older one.
             this._works.set(illustId, {
                 ...work,
-                bookmarkCount: bookmarkCount ?? null,
-                viewCount: this._getViewCount(illustId) ?? null,
+                bookmarkCount: bookmarkCount ?? work.bookmarkCount ?? null,
+                viewCount: this._getViewCount(illustId) ?? work.viewCount ?? null,
             });
             this._sorted = null;
             this._changed = true;
@@ -524,7 +605,7 @@ export default class PopularitySort
     // missing users入り tags.
     async _getPopularWorks({ signal })
     {
-        if(!this._usingTiers)
+        if(!this._usingTiers || !this._useRegularSearch)
             return [];
 
         let { popularWorks } = await this._getPage({ tier: null, page: 1, signal });

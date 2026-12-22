@@ -54,6 +54,43 @@ requested again when Pixiv stops limiting requests, and once more at the end.
 - **Bookmarks per view** pulls works with few views towards a typical rate, so they don't all end up first.
   Older saved counts don't have views, so they're requested again.
 
+## Without tags
+
+**Popular (free)** also works with an empty search. It searches only for the users入り tags, which finds works
+from all of Pixiv. This finds a lot of works, so use Time and **# Bookmarks** with it, or an index. There's no
+regular search without a tag, so works that nobody has tagged aren't found.
+
+## Popularity index
+
+**Index** in a tag search counts bookmarks ahead of time. **Popular (free)** then shows those works right away,
+and only searches for what the index doesn't have. Choose:
+
+- **Tags:** any search, or nothing for all of Pixiv.
+- **Time:** a period, or your own dates. If there's no end, updates add new works.
+- **Works:** ones that are tagged as popular, with a minimum number of bookmarks, or every work. Every work
+  finds popular works that nobody has tagged, but takes much longer, and needs a tag.
+
+The number of works, time and download size are estimated before you start. Indexes can have up to 100,000
+works. Pixiv only gives bookmark counts for one work at a time, so this takes about 0.2 seconds for each work,
+and it isn't possible to index all of Pixiv.
+
+An index is created in the background while any Pixiv tab is open. It's saved after each search page, and
+continues later if every tab is closed. Popularity sorts that you're looking at go first. Only one index is
+created at a time, by one tab.
+
+An index is used by every search that it has the works for:
+
+- Searches with the same tags. If the index covers their whole period, the tags in it aren't searched again
+  except for new works, or not at all if it was updated in the last hour.
+- Searches with more tags, a shorter period or other filters. Their works are shown right away, and then
+  the search continues normally, without counting works in the index again. An index without tags is used by all
+  searches. This isn't possible for searches with "or" or parentheses, unless they're the same as the index.
+
+It isn't used for title and caption searches, or by **Popular (recent crawl)**.
+
+Counts in an index get old. The first 120 works are counted again when they're shown if they need it, and
+**Update** does this for the rest, along with looking for new works.
+
 ## Artist pages
 
 **Popular** in an artist's Sort menu works the same way. An artist's own tag list says which users入り tags
@@ -67,6 +104,14 @@ and sorted with them.
   so far. If it's aborted, calling it again continues where it was. Settings are in `popularitySortDefaults`.
 - `web/vview/misc/bookmark-counts.js`: bookmark count requests, caching and rate limiting. Settings are
   in `bookmarkCountDefaults`.
+- `web/vview/misc/popularity-index.js`: what's in an index, and which works in it match a search.
+- `web/vview/misc/popularity-indexer.js`: finds and counts an index's works. `PopularityIndexer.run` can be
+  aborted at any time and continues where it was. Pixiv has at most 1000 pages for a search, so if there's more,
+  it searches again up to the date it reached. Settings are in `popularityIndexerDefaults`.
+- `web/vview/sites/pixiv/popularity-indexes.js`: stores indexes, and runs the indexer. Each index's works are in
+  a separate database, `ppixiv-popularity-index-<id>`. Tabs use a lock to decide which one runs it.
+- `web/vview/widgets/popularity-index-dialog.js`: the dialog.
+- `web/vview/misc/background-sleep.js`: timers that aren't slowed down in background tabs.
 - `web/vview/misc/request-cache.js`: remembers search pages.
 - `web/vview/sites/pixiv/data-sources/popularity-pages.js`: connects these to a data source, and shows
   progress. Results are split into pages of 60. A page waits until there are enough works for it, or
@@ -92,6 +137,9 @@ the works that were missed are counted.
 
 Counts are cached for 1/20 of the work's age, from 3 hours to 30 days. Works that can't be read are
 skipped for an hour without slowing down other requests, unless several fail in a row.
+
+Indexes keep their own counts. **Update** requests ones older than 1/10 of the work's age again, from 1 to 180
+days. Indexes only make 3 requests at once instead of 4, and load at most one search page per second.
 
 Users of similar scripts report being limited after about 80 to 190 count requests, so be careful about
 increasing the limits.
@@ -121,5 +169,13 @@ Checked on 2026-12-15 with a free account. Totals are for 初音ミク unless no
   checked). Requests took around 600 ms.
 - `popular.permanent` and `popular.recent` have 6 and 7 works in the same format as search results. They
   ignore search filters, so they're only used if there aren't any.
+- Works per tag without any other tags: 100000: 559, 50000: 3,679, 30000: 7,719, 10000: 80,719, 5000: 137,275,
+  3000: 59,387, 1000: 840,750, 500: 598,561, 300: 66,879, 100: 1,732,828, 50: 194,103 (2026-12-22).
+- Searching for only excluded tags doesn't return anything.
+- Date filters use days in Japan, and include both days. The landscape filter is a ratio of at least 3:2,
+  portrait is at most 2:3, and square is exactly 1:1.
+- No request returns bookmark counts for several works. `/touch/ajax/illust/details/many` has up to 100 works, but
+  leaves them out. `/ajax/user/<id>/profile/illusts` returns display info for works by any artist.
+- A count request downloads about 7 KB.
 - About 370 count requests over a few minutes, at around 6 per second, weren't limited. The actual limit
   isn't known.

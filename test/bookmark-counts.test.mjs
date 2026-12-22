@@ -348,3 +348,19 @@ test("counting works that aren't cached", async() => {
     await env.run(env.counts.getMany(makeWorks(5)));
     assert.equal(await env.counts.countUncached(makeWorks(12)), 7);
 });
+
+test("background requests wait for everything else", async() => {
+    let env = makeFetcher(null, { latency: 50 });
+    let background = env.counts.getMany(makeWorks(10), { background: true });
+    let foreground = env.counts.getMany(makeWorks(30).slice(10));
+    assert.equal(env.counts.busy, true);
+    await env.run(Promise.all([background, foreground]));
+    assert.equal(env.counts.busy, false);
+
+    let ids = env.requests.map(({ id }) => Number(id));
+    assert.equal(ids.length, 30);
+    let lastForeground = ids.findLastIndex((id) => id > 10);
+
+    // Only requests that were already running can be before this.
+    assert.ok(ids.slice(0, lastForeground).filter((id) => id <= 10).length <= 3);
+});

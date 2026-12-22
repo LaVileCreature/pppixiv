@@ -39,6 +39,7 @@ import { getSearchKey } from '/vview/misc/new-works.js';
 import RequestCache from '/vview/misc/request-cache.js';
 import PopularityPages, { setupRankDropdown } from '/vview/sites/pixiv/data-sources/popularity-pages.js';
 import { getTierSearch, getTiersUnsupportedReason, hasExactTags } from '/vview/sites/pixiv/data-sources/popularity-sort.js';
+import PopularityIndexDialog from '/vview/widgets/popularity-index-dialog.js';
 import { helpers } from '/vview/misc/helpers.js';
 
 // Recent search pages that were loaded by our popularity sort.  Each combination of filters is a separate
@@ -74,8 +75,9 @@ export default class DataSource_Search extends DataSource
     // This is in the hash, so it's not sent to Pixiv.
     get _popularityMode()
     {
+        // Pixiv can't list recent works without any tags.
         let mode = this.args.hash.get("popsort");
-        return mode == "hybrid" || mode == "crawl"? mode:null;
+        return mode == "hybrid" || (mode == "crawl" && this._searchTags)? mode:null;
     }
 
     // Return true if we should leave out works the user has already bookmarked.  This is only
@@ -85,7 +87,7 @@ export default class DataSource_Search extends DataSource
     get hasNoResults()
     {
         // Don't display "No Results" while we're still waiting for the user to enter a tag.
-        if(!this._searchTags)
+        if(!this._searchTags && this._popularityMode == null)
             return false;
 
         return super.hasNoResults;
@@ -155,6 +157,8 @@ export default class DataSource_Search extends DataSource
             this.title += tags.join(" ");
             this.displayingTags = tagList;
         }
+        else if(this._popularityMode != null)
+            this.title = "Popular works";
         
         // Update our page title.
         this.callUpdateListeners();
@@ -162,6 +166,13 @@ export default class DataSource_Search extends DataSource
 
     async loadPageInternal(page)
     {
+        // This also works without any tags, since it searches for users入り tags.
+        if(this._popularityMode != null)
+        {
+            this._popularityPages ??= this._createPopularityPages();
+            return await this._popularityPages.loadPage(page);
+        }
+
         // If we have no tags, we're probably on the "/tags" page, which is just a list of tags.  Don't
         // run a search with no tags.
         let tags = this._searchTags;
@@ -169,12 +180,6 @@ export default class DataSource_Search extends DataSource
         {
             console.log("No search tags");
             return;
-        }
-
-        if(this._popularityMode != null)
-        {
-            this._popularityPages ??= this._createPopularityPages();
-            return await this._popularityPages.loadPage(page);
         }
 
         let { url, args, excludedTags } = this._getSearchRequest({ tags, page });
@@ -228,8 +233,9 @@ export default class DataSource_Search extends DataSource
     _createPopularityPages()
     {
         let mode = this._popularityMode;
+        let tags = this._searchTags ?? "";
         let unsupportedReason = getTiersUnsupportedReason({
-            tags: this._searchTags,
+            tags,
             searchMode: this.url.searchParams.get("s_mode"),
         });
 
@@ -238,14 +244,20 @@ export default class DataSource_Search extends DataSource
             mode,
             useTiers: unsupportedReason == null,
             loadWholeSearch: unsupportedReason == "already-tiered",
+            useRegularSearch: tags != "",
             config: {
                 // This is the same filter Pixiv uses for Premium users.
                 minBookmarks: parseInt(this.url.searchParams.get("blt")) || 0,
             },
             fetchPage: (args) => this._fetchPopularityPage(args),
 
-            // Changes to this don't affect works that are already loaded, so works don't disappear.
-            isHidden: ({ bookmarkData }) => this._hideBookmarked && bookmarkData != null,
+            // The recent crawl only looks at recent works, so don't add others.
+            getIndexedWorks: mode == "hybrid"?
+                () => ppixiv.popularityIndexes.getWorksForSearch({ tags, params: this.url.searchParams }):null,
+
+            // Changes to this don't affect works that are already loaded, so works don't disappear.  Check
+            // bookmarkData first, since _hideBookmarked is slow and this can be called for a lot of works.
+            isHidden: ({ bookmarkData }) => bookmarkData != null && this._hideBookmarked,
         });
 
         if(mode == "hybrid" && unsupportedReason == "title-search")
@@ -262,7 +274,7 @@ export default class DataSource_Search extends DataSource
         if(retryingPage)
             await helpers.other.sleep(2000, { signal });
 
-        let tags = this._searchTags;
+        let tags = this._searchTags ?? "";
         if(tier != null)
             tags = getTierSearch(tags, tier);
 
@@ -270,7 +282,7 @@ export default class DataSource_Search extends DataSource
         let apiArgs = { q: tags, order: "date_d", blt: null, bgt: null };
 
         // Exact searches only match the plain users入り tags.  Search for regular tags and check them below.
-        let checkExactTags = tier != null && this.url.searchParams.get("s_mode") == "tag_full";
+        let checkExactTags = tier != null && this._searchTags && this.url.searchParams.get("s_mode") == "tag_full";
         if(checkExactTags)
             apiArgs.s_mode = "s_tag";
 
@@ -366,7 +378,7 @@ export default class DataSource_Search extends DataSource
 
     getDisplayingText()
     {
-        return this.displayingTags ?? "Search works";
+        return this.displayingTags ?? (this._popularityMode != null? "Popular works":"Search works");
     };
 
     // Return URL with the search mode set to mode.
@@ -420,6 +432,7 @@ class UI extends Widget
                     ${ helpers.createBoxLink({label: "Time",    classes: ["time-ago-button"] }) }
                     ${ helpers.createBoxLink({label: "Hide AI",    popup: "Show or hide AI works",   dataType: "hide-ai" }) }
                     ${ helpers.createBoxLink({label: "Hide bookmarked", popup: "Show or hide works you've bookmarked", dataType: "hide-bookmarked" }) }
+                    ${ helpers.createBoxLink({label: "Index", popup: "Count bookmarks ahead of time, so Popular is faster", classes: ["popularity-index-button"]}) }
                     ${ helpers.createBoxLink({label: "Reset", popup: "Clear all search options", classes: ["reset-search"] }) }
                 </div>
             </div>
@@ -472,14 +485,16 @@ class UI extends Widget
                 dataset: { shortLabel: "Popular" },
             },
             setupOptions: { fields: {order: null, "#popsort": "hybrid"} }
-        }, {
+        },
+        // This doesn't work without any tags.
+        ...dataSource._searchTags? [{
             createOptions: {
                 label: "Popular (recent crawl)",
                 popup: "Sort the most recent works by bookmarks",
                 dataset: { shortLabel: "Popular recent" },
             },
             setupOptions: { fields: {order: null, "#popsort": "crawl"} }
-        }]);
+        }]:[]]);
 
         // Choose how works are ordered by our popularity sort.
         let rankButton = this.querySelector(".rank-button");
@@ -512,6 +527,11 @@ class UI extends Widget
             fields: {"#hide-bookmarked": "1"},
         });
         this.root.querySelector(`[data-type='hide-bookmarked']`).hidden = !usingPopularitySort;
+
+        this.querySelector(".popularity-index-button").addEventListener("click", (e) => {
+            e.preventDefault();
+            new PopularityIndexDialog({ searchUrl: this.dataSource.url });
+        });
 
         // Hide "Hide AI" if the user's global setting hides it.  This API doesn't really
         // make sense, it would be a lot cleaner if the global setting just set the default.

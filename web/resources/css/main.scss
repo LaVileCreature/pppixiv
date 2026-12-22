@@ -3217,6 +3217,105 @@ svg.heart-image .delete {
     }
 }
 
+.popularity-index-dialog
+{
+    @include general-dialog();
+
+    .scroll {
+        display: flex;
+        flex-direction: column;
+        gap: 1.25em;
+        max-width: 42em;
+    }
+
+    .explanation { line-height: 1.4; }
+
+    .error { color: #ffaaaa; }
+
+    .new-index {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75em;
+
+        label {
+            display: flex;
+            align-items: center;
+            gap: 0.5em;
+
+            > span { width: 4em; }
+        }
+
+        input, select {
+            min-width: 0;
+            padding: 0.4em 0.5em;
+            color-scheme: dark;
+        }
+
+        select {
+            border: none;
+            font: inherit;
+            background-color: var(--frame-bg-color);
+            color: var(--frame-fg-color);
+            outline: 1px solid var(--input-outline);
+            &:focus-visible { outline: 1px solid var(--input-outline-focused); }
+        }
+
+        label > input, label > select { flex: 1; }
+
+        .dates:not([hidden]) {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.5em;
+            padding-left: 4.5em; // line up with the other inputs
+        }
+
+        .create-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1em;
+
+            // Leave space for two lines, so the button doesn't move when the text changes.
+            min-height: 2.8em;
+            line-height: 1.4;
+        }
+    }
+
+    .index {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        gap: 0.5em 1em;
+        padding: 0.75em 0;
+        border-top: 1px solid #444;
+
+        .name { overflow-wrap: anywhere; }
+        .index-tags { font-weight: bold; margin-right: 0.5em; }
+        .description { color: #aaa; }
+
+        .buttons {
+            display: flex;
+            gap: 0.5em;
+
+            // Keep the same width when this changes between "Pause", "Resume" and "Update".
+            .toggle-button { min-width: 5.5em; text-align: center; }
+        }
+
+        progress, .status { grid-column: 1 / -1; }
+        progress {
+            width: 100%;
+            height: 6px;
+            accent-color: #4a90d9;
+        }
+        .status { font-variant-numeric: tabular-nums; }
+    }
+
+    html.phone & .index {
+        grid-template-columns: 1fr;
+    }
+}
+
 // The top-level container for screen_illust.  This sits on top of the search view, fills
 // the screen and clears the background to hide the search view.
 .screen-illust-container {

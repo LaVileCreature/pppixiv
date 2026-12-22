@@ -14,6 +14,9 @@ export const bookmarkCountDefaults = Object.freeze({
     concurrency: 4,
     minInterval: 100,
 
+    // The number of requests to run at once in the background.  These wait while anything else is running.
+    backgroundConcurrency: 3,
+
     // If we're rate limited, the interval is doubled up to maxInterval.  It's reduced by
     // recoverStep each time recoverAfter requests in a row succeed.
     maxInterval: 5000,
@@ -106,6 +109,9 @@ export default class BookmarkCounts
         this._successesInARow = 0;
         this._pruned = false;
 
+        // The number of getMany calls that are running, other than ones in the background.
+        this._foregroundCalls = 0;
+
         // Rate limiting state.  This is saved to rateStorage, and other tabs may change it, so call
         // _loadRate before using it.
         this._rate = {
@@ -176,6 +182,9 @@ export default class BookmarkCounts
         return this._now() < cooldownUntil? cooldownUntil:null;
     }
 
+    // Return true if counts are being requested for something other than background work.
+    get busy() { return this._foregroundCalls > 0; }
+
     // Return the number of works that getMany would need to make requests for.
     async countUncached(works, { needViews=false }={})
     {
@@ -201,7 +210,22 @@ export default class BookmarkCounts
     // onProgress({ done, total, cooldownUntil }) is called as requests finish, and regularly while
     // we're waiting for a rate limit.  onCount(illustId, count) is called with each result as soon as
     // it's available, including cached ones.
-    async getMany(works, { signal=null, onProgress=() => { }, onCount=() => { }, needViews=false }={})
+    //
+    // If background is true, only make requests while nothing else is.
+    async getMany(works, { background=false, ...options }={})
+    {
+        if(background)
+            return await this._getMany(works, { background, ...options });
+
+        this._foregroundCalls++;
+        try {
+            return await this._getMany(works, { background, ...options });
+        } finally {
+            this._foregroundCalls--;
+        }
+    }
+
+    async _getMany(works, { signal=null, onProgress=() => { }, onCount=() => { }, needViews=false, background })
     {
         let results = new Map();
         let queue = await this._loadCached(works, results, { needViews });
@@ -240,6 +264,13 @@ export default class BookmarkCounts
         {
             while(queue.length > 0)
             {
+                if(background && this.busy)
+                {
+                    await this._sleep(500, { signal });
+                    signal?.throwIfAborted();
+                    continue;
+                }
+
                 let { illustId } = queue.shift();
                 let entry = await this._fetchCounts(illustId, { signal, onWait: reportProgress });
 
@@ -260,7 +291,8 @@ export default class BookmarkCounts
 
         try {
             let workers = [];
-            for(let i = 0; i < this._config.concurrency; ++i)
+            let { concurrency, backgroundConcurrency } = this._config;
+            for(let i = 0; i < (background? backgroundConcurrency:concurrency); ++i)
                 workers.push(runWorker());
             await Promise.all(workers);
         } finally {
@@ -304,7 +336,7 @@ export default class BookmarkCounts
             let cached = this._cache.get(illustId);
             if(known?.bookmarkCount != null && useEntry(illustId, known))
                 continue;
-            if(cached != null && !this._isExpired(cached, work) && useEntry(illustId, cached))
+            if(cached != null && !this.isExpired(cached, work) && useEntry(illustId, cached))
                 continue;
 
             if(this._now() < this._unreadable.get(illustId))
@@ -330,7 +362,7 @@ export default class BookmarkCounts
         for(let [idx, work] of notInMemory.entries())
         {
             let cached = stored[idx];
-            if(cached == null || this._isExpired(cached, work) || !useEntry(work.illustId, cached))
+            if(cached == null || this.isExpired(cached, work) || !useEntry(work.illustId, cached))
             {
                 missing.push(work);
                 continue;
@@ -341,7 +373,8 @@ export default class BookmarkCounts
         return missing;
     }
 
-    _isExpired({ fetchedAt }, { createDate })
+    // Return true if a count is old enough that it should be requested again.
+    isExpired({ fetchedAt }, { createDate })
     {
         let { cacheAgeFactor, minCacheTime, maxCacheTime } = this._config;
         let now = this._now();
