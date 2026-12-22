@@ -1267,6 +1267,9 @@ body.hide-r18g .r18g { display: none; }
     }
 
     .thumbnail-ui-box {
+        // Make it clear that these are buttons.
+        --box-link-bg-color: #262626;
+
         width: 50%;
         height: fit-content;
 
@@ -1831,6 +1834,77 @@ body.hide-r18g .r18g { display: none; }
 
         margin-top: 0;
         margin-bottom: 0;
+
+        // Put explanations underneath the label.
+        &:has(> .explanation:not([hidden])) {
+            flex-direction: column;
+            align-items: start;
+            height: auto;
+            padding-top: 0.25em;
+            padding-bottom: 0.25em;
+
+            > .explanation {
+                font-size: 85%;
+                color: #bbb;
+            }
+        }
+    }
+}
+
+// Search filter inputs inside a dropdown.
+.custom-filter {
+    display: flex;
+    align-items: center;
+    gap: 0.75em;
+    margin-top: 0.25em;
+    padding: 0.5em;
+    border-top: 1px solid #444;
+
+    > label {
+        display: flex;
+        align-items: center;
+        gap: 0.5em;
+        white-space: nowrap;
+    }
+
+    input {
+        font: inherit;
+        color: var(--ui-fg-color);
+        color-scheme: dark;
+        background-color: #000;
+        border: 1px solid #555;
+        border-radius: 2px;
+        padding: 0.2em 0.4em;
+        &:focus { outline: 1px solid var(--input-outline-focused); }
+    }
+
+    .min-bookmarks { width: 6em; }
+
+    .apply-button { --box-link-bg-color: #333; }
+
+    html.phone & { flex-wrap: wrap; }
+}
+
+// A dropdown with several groups of filters.
+.filter-groups {
+    display: grid;
+    gap: 0.75em;
+    padding: 0.5em;
+
+    .filter-group {
+        display: grid;
+        grid-template-columns: 6em 1fr;
+        align-items: center;
+    }
+
+    .filter-group-label { color: #bbb; }
+
+    // .premium-only is hidden with display: none, which the rule above would override.
+    body:not(.premium) & .premium-only { display: none; }
+
+    html.phone & .filter-group {
+        grid-template-columns: 1fr;
+        gap: 0.25em;
     }
 }
 
@@ -1926,6 +2000,27 @@ body.hide-r18g .r18g { display: none; }
             font-size: 150%;
         }
     }
+}
+
+// Leave space between the search input and the buttons below it.
+.data-source-ui .tag-search-with-related-tags:not(:last-child) { margin-bottom: 0.5em; }
+
+// Show which buttons in the search UI open a menu.
+.data-source-ui .box-link.dropdown-button > .label-box::after {
+    content: "";
+    flex: none;
+    margin-left: 0.4em;
+    border: 0.28em solid transparent;
+    border-top-color: currentColor;
+    border-bottom: none;
+    opacity: 0.6;
+}
+
+// Buttons that aren't filters are on the right.
+.search-actions {
+    display: flex;
+    gap: 0.5em;
+    margin: 0 0.25em 0 auto;
 }
 
 .search-box {

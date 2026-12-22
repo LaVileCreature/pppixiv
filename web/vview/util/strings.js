@@ -227,3 +227,40 @@ export function containsAsianText(text)
 
     return false;
 }
+
+// Return text for a range of counts, like "1,000+".  Either side can be null.  Return null if both are.
+export function formatCountRange(min, max)
+{
+    min = parseInt(min) || 0;
+    max = parseInt(max) || 0;
+    if(min && max)
+        return `${min.toLocaleString()}–${max.toLocaleString()}`;
+    else if(min)
+        return `${min.toLocaleString()}+`;
+    else if(max)
+        return `Up to ${max.toLocaleString()}`;
+    else
+        return null;
+}
+
+// Return text for a range of days in YYYY-MM-DD format.  Either side can be null.  Return null if both are.
+export function formatDateRange(start, end)
+{
+    let formatDay = (day) =>
+    {
+        // Use UTC, so this doesn't change the day.
+        let date = new Date(`${day}T00:00:00Z`);
+        if(isNaN(date))
+            return day;
+        return date.toLocaleDateString(undefined, { timeZone: "UTC", year: "numeric", month: "short", day: "numeric" });
+    };
+
+    if(start && end)
+        return `${formatDay(start)} – ${formatDay(end)}`;
+    else if(start)
+        return `Since ${formatDay(start)}`;
+    else if(end)
+        return `Until ${formatDay(end)}`;
+    else
+        return null;
+}

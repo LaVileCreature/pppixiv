@@ -364,6 +364,10 @@ export class DropdownMenuOpener extends DropdownBoxOpener
     constructor({
         createDropdown=null,
 
+        // If this returns a string, use it for the button when something other than one of the dropdown's items
+        // is selected.
+        getOtherLabel=() => null,
+
         ...options
     })
     {
@@ -379,6 +383,10 @@ export class DropdownMenuOpener extends DropdownBoxOpener
         });
 
         this.button.addEventListener("click", (e) => this._buttonClicked(e), this._signal);
+        this.button.classList.add("dropdown-button");
+
+        this._getOtherLabel = getOtherLabel;
+        this._defaultLabel = this.button.querySelector(".label")?.textContent;
 
         this.setButtonPopupHighlight();
     }
@@ -412,11 +420,12 @@ export class DropdownMenuOpener extends DropdownBoxOpener
     setButtonPopupHighlight()
     {
         let tempBox = this.createDropdown({container: document.body});
-        DropdownMenuOpener.setActivePopupHighlightFrom(this.button, tempBox.root);
+        this._refreshButton(tempBox.root);
         tempBox.shutdown();
     }
 
-    static setActivePopupHighlightFrom(button, box)
+    // Return { selectedItem, isDefault }.  isDefault is true if the box isn't filtering anything.
+    static getSelection(box)
     {
         // Find the selected item in the dropdown, if any.
         let selectedItem = box.querySelector(".selected");
@@ -436,21 +445,46 @@ export class DropdownMenuOpener extends DropdownBoxOpener
         if(itemHasDefault && selectedItem == null)
             selectedDefault = false;
 
-        helpers.html.setClass(button, "selected", !selectedDefault);
-        helpers.html.setClass(box, "selected", !selectedDefault);
+        return { selectedItem, isDefault: selectedDefault };
+    }
+
+    // Update the button to show what's selected in box.
+    _refreshButton(box)
+    {
+        let { selectedItem, isDefault } = DropdownMenuOpener.getSelection(box);
+        helpers.html.setClass(this.button, "selected", !isDefault);
+
+        let label = this.button.querySelector(".label");
+        if(label == null)
+            return;
+
+        if(isDefault)
+        {
+            label.innerText = this._defaultLabel;
+            return;
+        }
 
         // If an option is selected, replace the menu button text with the selection's label.
-        if(!selectedDefault)
-        {
-            // The short label is used to try to keep these labels from causing the menu buttons to
-            // overflow the container, and for labels like "2 years ago" where the menu text doesn't
-            // make sense.
-            //
-            // If we don't have a selected item, we're in the itemHasDefault case (see above).
-            let text = selectedItem?.dataset?.shortLabel;
-            let selectedLabel = selectedItem?.querySelector(".label")?.innerText;
-            let label = button.querySelector(".label");
-            label.innerText = text ?? selectedLabel ?? "Other";
-        }
-    }    
+        //
+        // The short label is used to try to keep these labels from causing the menu buttons to
+        // overflow the container, and for labels like "2 years ago" where the menu text doesn't
+        // make sense.
+        //
+        // If we don't have a selected item, we're in the itemHasDefault case (see getSelection).
+        let text = selectedItem?.dataset?.shortLabel ?? selectedItem?.querySelector(".label")?.innerText;
+        label.innerText = text ?? this._getOtherLabel() ?? this._defaultLabel;
+    }
+}
+
+// A dropdown with several groups of filters, so filters that aren't used as often don't need their own buttons.
+// The button shows how many of them are active.
+export class FilterGroupsOpener extends DropdownMenuOpener
+{
+    _refreshButton(box)
+    {
+        let groups = [...box.querySelectorAll(".filter-group")];
+        let active = groups.filter((group) => !DropdownMenuOpener.getSelection(group).isDefault).length;
+        helpers.html.setClass(this.button, "selected", active > 0);
+        this.button.querySelector(".label").innerText = active > 0? `${this._defaultLabel} (${active})`:this._defaultLabel;
+    }
 }

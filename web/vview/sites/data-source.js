@@ -1,6 +1,6 @@
 
 import Widget from '/vview/widgets/widget.js';
-import { DropdownMenuOpener } from '/vview/widgets/dropdown.js';
+import { DropdownMenuOpener, FilterGroupsOpener } from '/vview/widgets/dropdown.js';
 import IllustIdList from '/vview/sites/illust-id-list.js';
 import LocalAPI from '/vview/misc/local-api.js';
 import { helpers, SafetyBackoffTimer } from '/vview/misc/helpers.js';
@@ -468,10 +468,13 @@ export default class DataSource extends EventTarget
 
     // Create a common search dropdown.  button is options to createBoxLink, and items
     // is options to setItem.
-    setupDropdown(button, items)
+    //
+    // If customFilter is set, it's a widget from custom-filters.js to add to the dropdown.
+    setupDropdown(button, items, { customFilter=null }={})
     {
         return new DropdownMenuOpener({
             button,
+            getOtherLabel: () => customFilter?.getLabel(this),
             createDropdown: ({...options}) => {
                 let dropdown = new Widget({
                     ...options,
@@ -480,6 +483,44 @@ export default class DataSource extends EventTarget
 
                 for(let {createOptions, setupOptions} of items)
                     this.createAndSetButton(dropdown.root, createOptions, setupOptions);
+
+                if(customFilter != null)
+                    new customFilter({ container: dropdown.root, dataSource: this });
+
+                return dropdown;
+            },
+        });
+    }
+
+    // Create a dropdown with several groups of filters.  Each group is { label, items, classes }, and items is the
+    // same as setupDropdown.
+    setupFilterGroups(button, groups)
+    {
+        return new FilterGroupsOpener({
+            button,
+            createDropdown: ({...options}) => {
+                let dropdown = new Widget({
+                    ...options,
+                    template: `<div class=filter-groups></div>`,
+                });
+
+                for(let { label, items, classes=[] } of groups)
+                {
+                    let group = new Widget({
+                        container: dropdown.root,
+                        template: `
+                            <div class=filter-group>
+                                <span class=filter-group-label></span>
+                                <div class=box-button-row></div>
+                            </div>
+                        `,
+                    });
+                    group.root.classList.add(...classes);
+                    group.querySelector(".filter-group-label").textContent = label;
+
+                    for(let {createOptions, setupOptions} of items)
+                        this.createAndSetButton(group.querySelector(".box-button-row"), createOptions, setupOptions);
+                }
 
                 return dropdown;
             },

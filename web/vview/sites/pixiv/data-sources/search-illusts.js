@@ -33,6 +33,7 @@ import Widget from '/vview/widgets/widget.js';
 import SavedSearchTags from '/vview/misc/saved-search-tags.js';
 import { TagSearchBoxWidget } from '/vview/widgets/tag-search-dropdown.js';
 import { DropdownMenuOpener } from '/vview/widgets/dropdown.js';
+import { MinBookmarksInput, DateRangeInput } from '/vview/widgets/custom-filters.js';
 import { getSearchRequest, getSearchResults, getSearchUrlWithoutFilters, searchHasFilters } from '/vview/sites/pixiv/search-request.js';
 import { hasExcludedTags } from '/vview/misc/search-tags.js';
 import { getSearchKey } from '/vview/misc/new-works.js';
@@ -426,17 +427,16 @@ class UI extends Widget
                     ${ helpers.createBoxLink({label: "Ages",    classes: ["ages-button"] }) }
                     ${ helpers.createBoxLink({label: "Sort",    classes: ["sort-button"] }) }
                     ${ helpers.createBoxLink({label: "Rank by",    classes: ["rank-button"] }) }
-                    ${ helpers.createBoxLink({label: "Type",    classes: [["search-type-button"]] }) }
-                    ${ helpers.createBoxLink({label: "Search mode",    classes: ["search-mode-button"] }) }
-                    ${ helpers.createBoxLink({label: "Image size",    classes: ["image-size-button"] }) }
-                    ${ helpers.createBoxLink({label: "Aspect",    classes: ["aspect-ratio-button"] }) }
                     ${ helpers.createBoxLink({label: "# Bookmarks",    classes: ["bookmark-count-button", "premium-only"] }) }
-                    ${ helpers.createBoxLink({label: "Bookmarked",    classes: ["bookmarked-by-user", "premium-only"] }) }
                     ${ helpers.createBoxLink({label: "Time",    classes: ["time-ago-button"] }) }
                     ${ helpers.createBoxLink({label: "Hide AI",    popup: "Show or hide AI works",   dataType: "hide-ai" }) }
                     ${ helpers.createBoxLink({label: "Hide bookmarked", popup: "Show or hide works you've bookmarked", dataType: "hide-bookmarked" }) }
-                    ${ helpers.createBoxLink({label: "Index", popup: "Count bookmarks ahead of time, so Popular is faster", classes: ["popularity-index-button"]}) }
-                    ${ helpers.createBoxLink({label: "Reset", popup: "Clear all search options", classes: ["reset-search"] }) }
+                    ${ helpers.createBoxLink({label: "More filters",    classes: ["more-filters-button"] }) }
+
+                    <div class=search-actions>
+                        ${ helpers.createBoxLink({label: "Index", popup: "Count bookmarks ahead of time, so Popular is faster", classes: ["popularity-index-button"]}) }
+                        ${ helpers.createBoxLink({label: "Reset", popup: "Clear all search options", classes: ["reset-search"] }) }
+                    </div>
                 </div>
             </div>
         `});
@@ -445,13 +445,13 @@ class UI extends Widget
         this.dataSource.addEventListener("updated", () => this.refresh(), this._signal);
 
         dataSource.setupDropdown(this.querySelector(".ages-button"), [{
-            createOptions: { label: "All",  dataset: { default: true } },
+            createOptions: { label: "Everything",  dataset: { default: true } },
             setupOptions: { fields: {mode: null} },
         }, {
-            createOptions: { label: "All ages" },
+            createOptions: { label: "All-ages only", dataset: { shortLabel: "All ages" } },
             setupOptions: { fields: {mode: "safe"} },
         }, {
-            createOptions: { label: "R18", classes: ["r18"] },
+            createOptions: { label: "R18 only", classes: ["r18"], dataset: { shortLabel: "R18" } },
             setupOptions: { fields: {mode: "r18"} },
         }]);
 
@@ -472,19 +472,10 @@ class UI extends Widget
             createOptions: { label: "Oldest" },
             setupOptions: { fields: {order: "date", ...clearPopularitySort} }
         }, {
-            createOptions: { label: "Popularity",          classes: ["premium-only"] },
-            setupOptions: { fields: {order: "popular_d", "#popsort": null, "#rank": null} }
-        }, {
-            createOptions: { label: "Popular with men",    classes: ["premium-only"] },
-            setupOptions: { fields: {order: "popular_male_d", "#popsort": null, "#rank": null} }
-        }, {
-            createOptions: { label: "Popular with women",  classes: ["premium-only"] },
-            setupOptions:  { fields: {order: "popular_female_d", "#popsort": null, "#rank": null} }
-        }, {
             // These are our own sorts, which don't need premium.  See popularity-sort.js.
             createOptions: {
                 label: "Popular",
-                popup: "Search users入り tags from most to least popular, and sort everything found by bookmarks",
+                explanation: "Everything with a users入り tag, sorted by bookmarks",
                 dataset: { shortLabel: "Popular" },
             },
             setupOptions: { fields: {order: null, "#popsort": "hybrid"} }
@@ -493,30 +484,25 @@ class UI extends Widget
         ...dataSource._searchTags? [{
             createOptions: {
                 label: "Popular recent",
-                popup: "Sort the most recent works by bookmarks",
+                explanation: "The newest works, sorted by bookmarks",
                 dataset: { shortLabel: "Popular recent" },
             },
             setupOptions: { fields: {order: null, "#popsort": "crawl"} }
-        }]:[]]);
+        }]:[], {
+            createOptions: { label: "Popular on Pixiv",    classes: ["premium-only"] },
+            setupOptions: { fields: {order: "popular_d", "#popsort": null, "#rank": null} }
+        }, {
+            createOptions: { label: "Popular with men",    classes: ["premium-only"] },
+            setupOptions: { fields: {order: "popular_male_d", "#popsort": null, "#rank": null} }
+        }, {
+            createOptions: { label: "Popular with women",  classes: ["premium-only"] },
+            setupOptions:  { fields: {order: "popular_female_d", "#popsort": null, "#rank": null} }
+        }]);
 
         // Choose how works are ordered by our popularity sort.
         let rankButton = this.querySelector(".rank-button");
         rankButton.hidden = !usingPopularitySort;
         setupRankDropdown(dataSource, rankButton);
-
-        dataSource.setupDropdown(this.querySelector(".search-type-button"), [{
-            createOptions: { label: "All",             dataset: { default: true } },
-            setupOptions: { fields: {type: "artwork"} }
-        }, {
-            createOptions: { label: "Illustrations" },
-            setupOptions: { fields: {type: "illust_ugoira"} }
-        }, {
-            createOptions: { label: "Manga" },
-            setupOptions: { fields: {type: "manga"} }
-        }, {
-            createOptions: { label: "Animations" },
-            setupOptions: { fields: {type: "ugoira"} }
-        }]);
 
         dataSource.setItem(this.root, {
             type: "hide-ai",
@@ -541,52 +527,89 @@ class UI extends Widget
         if(ppixiv.pixivInfo.hideAiWorks)
             this.root.querySelector(`[data-type='hide-ai']`).hidden = true;
 
-        // The fields in the URL ("tc") and the fields in the API ("s_tc") don't match
-        // up (they used to).  We'll adjust the API parameters in loadPageInternal.
-        dataSource.setupDropdown(this.querySelector(".search-mode-button"), [{
-            createOptions: { label: "Tag",               dataset: { default: true } },
-            setupOptions: { fields: {s_mode: "tag"} },
+        // Filters that aren't used as often are grouped together.
+        dataSource.setupFilterGroups(this.querySelector(".more-filters-button"), [{
+            label: "Type",
+            items: [{
+                createOptions: { label: "All",             dataset: { default: true } },
+                setupOptions: { fields: {type: "artwork"} }
+            }, {
+                createOptions: { label: "Illustrations" },
+                setupOptions: { fields: {type: "illust_ugoira"} }
+            }, {
+                createOptions: { label: "Manga" },
+                setupOptions: { fields: {type: "manga"} }
+            }, {
+                createOptions: { label: "Animations" },
+                setupOptions: { fields: {type: "ugoira"} }
+            }],
         }, {
-            // On Pixiv's page, this mode goes to a legacy path-based URL scheme.  We
-            // don't do that.  This will cause this particular search mode to not match
-            // up with the underlying page's URLs, but this one's too obscure and annoying
-            // to bother with.
-            createOptions: { label: "Exact tag match" },
-            setupOptions:  { fields: {s_mode: "tag_full"} },
+            // The fields in the URL ("tc") and the fields in the API ("s_tc") don't match
+            // up (they used to).  We'll adjust the API parameters in loadPageInternal.
+            label: "Search in",
+            items: [{
+                createOptions: { label: "Tags",              dataset: { default: true } },
+                setupOptions: { fields: {s_mode: "tag"} },
+            }, {
+                // On Pixiv's page, this mode goes to a legacy path-based URL scheme.  We
+                // don't do that.  This will cause this particular search mode to not match
+                // up with the underlying page's URLs, but this one's too obscure and annoying
+                // to bother with.
+                createOptions: { label: "Exact tags" },
+                setupOptions:  { fields: {s_mode: "tag_full"} },
+            }, {
+                createOptions: { label: "Title, caption" },
+                setupOptions:  { fields: {s_mode: "tc"} },
+            }, {
+                createOptions: { label: "Tags, title, caption" },
+                setupOptions:  { fields: {s_mode: "tag_tc"} },
+            }],
         }, {
-            createOptions: { label: "Title, Caption" },
-            setupOptions:  { fields: {s_mode: "tc"} },
+            label: "Image size",
+            items: [{
+                createOptions: { label: "All",               dataset: { default: true } },
+                setupOptions: { fields: {wlt: null, hlt: null, wgt: null, hgt: null} },
+            }, {
+                createOptions: { label: "High-res" },
+                setupOptions: { fields: {wlt: 3000, hlt: 3000, wgt: null, hgt: null} },
+            }, {
+                createOptions: { label: "Medium-res" },
+                setupOptions: { fields: {wlt: 1000, hlt: 1000, wgt: 2999, hgt: 2999} },
+            }, {
+                createOptions: { label: "Low-res" },
+                setupOptions: { fields: {wlt: null, hlt: null, wgt: 999, hgt: 999} },
+            }],
         }, {
-            createOptions: { label: "Tags, Title, Caption" },
-            setupOptions:  { fields: {s_mode: "tag_tc"} },
-        }]);
-
-        dataSource.setupDropdown(this.querySelector(".image-size-button"), [{
-            createOptions: { label: "All",               dataset: { default: true } },
-            setupOptions: { fields: {wlt: null, hlt: null, wgt: null, hgt: null} },
+            label: "Aspect",
+            items: [{
+                createOptions: {label: "All",               dataset: { default: true } },
+                setupOptions: { fields: {ratio: null} },
+            }, {
+                createOptions: {label: "Landscape",         icon: "panorama" },
+                setupOptions: { fields: {ratio: "0.5"} },
+            }, {
+                createOptions: {label: "Portrait",          icon: "portrait" },
+                setupOptions: { fields: {ratio: "-0.5"} },
+            }, {
+                createOptions: {label: "Square",            icon: "crop_square" },
+                setupOptions: { fields: {ratio: "0"} },
+            }],
         }, {
-            createOptions: { label: "High-res" },
-            setupOptions: { fields: {wlt: 3000, hlt: 3000, wgt: null, hgt: null} },
-        }, {
-            createOptions: { label: "Medium-res" },
-            setupOptions: { fields: {wlt: 1000, hlt: 1000, wgt: 2999, hgt: 2999} },
-        }, {
-            createOptions: { label: "Low-res" },
-            setupOptions: { fields: {wlt: null, hlt: null, wgt: 999, hgt: 999} },
-        }]);
-
-        dataSource.setupDropdown(this.querySelector(".aspect-ratio-button"), [{
-            createOptions: {label: "All",               icon: "", dataset: { default: true } },
-            setupOptions: { fields: {ratio: null} },
-        }, {
-            createOptions: {label: "Landscape",         icon: "panorama" },
-            setupOptions: { fields: {ratio: "0.5"} },
-        }, {
-            createOptions: {label: "Portrait",          icon: "portrait" },
-            setupOptions: { fields: {ratio: "-0.5"} },
-        }, {
-            createOptions: {label: "Square",            icon: "crop_square" },
-            setupOptions: { fields: {ratio: "0"} },
+            label: "Bookmarked",
+            classes: ["premium-only"],
+            items: [{
+                createOptions: { label: "All",               dataType: "bookmarks-all",    dataset: { default: true } },
+                setupOptions: { fields: {wib: null} },
+            }, {
+                createOptions: { label: "All bookmarks",     dataType: "bookmarks-all-user" },
+                setupOptions: { fields: {wib: 1} },
+            }, {
+                createOptions: { label: "Public bookmarks",  dataType: "bookmarks-public" },
+                setupOptions: { fields: {wib: 2} },
+            }, {
+                createOptions: { label: "Private bookmarks", dataType: "bookmarks-private" },
+                setupOptions: { fields: {wib: 3} },
+            }],
         }]);
 
         // The Pixiv search form shows 300-499, 500-999 and 1000-.  That's not
@@ -605,33 +628,26 @@ class UI extends Widget
             createOptions: { label: "500+",              dataType: "bookmarks-500" },
             setupOptions: { fields: {blt: 500, bgt: null} },
         }, {
-            createOptions: { label: "1000+",             dataType: "bookmarks-1000" },
+            createOptions: { label: "1,000+",            dataType: "bookmarks-1000" },
             setupOptions: { fields: {blt: 1000, bgt: null} },
         }, {
-            createOptions: { label: "2500+",             dataType: "bookmarks-2500" },
+            createOptions: { label: "2,500+",            dataType: "bookmarks-2500" },
             setupOptions: { fields: {blt: 2500, bgt: null} },
         }, {
-            createOptions: { label: "5000+",             dataType: "bookmarks-5000" },
+            createOptions: { label: "5,000+",            dataType: "bookmarks-5000" },
             setupOptions: { fields: {blt: 5000, bgt: null} },
-        }]);
-        
-        dataSource.setupDropdown(this.querySelector(".bookmarked-by-user"), [{
-            createOptions: { label: "All",               dataType: "bookmarks-all",    dataset: { default: true } },
-            setupOptions: { fields: {wib: null} },
         }, {
-            createOptions: { label: "All bookmarks",     dataType: "bookmarks-all-user" },
-            setupOptions: { fields: {wib: 1} },
+            createOptions: { label: "10,000+",           dataType: "bookmarks-10000" },
+            setupOptions: { fields: {blt: 10000, bgt: null} },
         }, {
-            createOptions: { label: "Public bookmarks",  dataType: "bookmarks-public" },
-            setupOptions: { fields: {wib: 2} },
-        }, {
-            createOptions: { label: "Private bookmarks", dataType: "bookmarks-private" },
-            setupOptions: { fields: {wib: 3} },
-        }]);
+            createOptions: { label: "50,000+",           dataType: "bookmarks-50000" },
+            setupOptions: { fields: {blt: 50000, bgt: null} },
+        }], { customFilter: MinBookmarksInput });
 
         // The time-ago dropdown has a custom layout, so create it manually.
         new DropdownMenuOpener({
             button: this.querySelector(".time-ago-button"),
+            getOtherLabel: () => DateRangeInput.getLabel(dataSource),
             createDropdown: ({...options}) => {
                 let dropdown = new Widget({
                     ...options,
@@ -655,6 +671,7 @@ class UI extends Widget
                         </div>
                     `,
                 });
+                new DateRangeInput({ container: dropdown.root, dataSource });
 
                 // The time filter is a range, but I'm not sure what time zone it filters in
                 // (presumably either JST or UTC).  There's also only a date and not a time,
@@ -693,13 +710,13 @@ class UI extends Widget
                     setDateFilter("time-years-ago-" + yearsAgo, startYear, endYear);
                 }
 
-                // The "reset search" button removes everything in the query except search terms, and resets
-                // the search type.
-                this.querySelector(".reset-search").href = getSearchUrlWithoutFilters(this.dataSource.url);
-
                 return dropdown;
             },
         });
+
+        // The "reset search" button removes everything in the query except search terms, and resets
+        // the search type.
+        this.querySelector(".reset-search").href = getSearchUrlWithoutFilters(this.dataSource.url);
 
         // Create the tag dropdown for the search page input.
         this.tagSearchBox = new TagSearchBoxWidget({

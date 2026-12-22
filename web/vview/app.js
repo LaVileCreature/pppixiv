@@ -842,6 +842,10 @@ export default class App
         if(helpers.html.isAbove(screen.root, e.target))
             return;
 
+        // Don't treat typing into an input in a dropdown as hotkeys.
+        if(e.target.closest?.("input"))
+            return;
+
         // If the keyboard input didn't go to an element inside the screen, redirect
         // it to the screen.
         let e2 = new e.constructor(e.type, e);
