@@ -92,6 +92,24 @@ export function getSearchResults({ body }, { excludedTags=[] }={})
     return { data, lastPage, total };
 }
 
+// Parameters that don't filter a search.
+const parametersWithoutFilters = new Set(["q", "p", "order", "lang", "s_mode", "type", "mode"]);
+
+// Return true if a search only shows some of the works for its tags.
+export function searchHasFilters(searchUrl)
+{
+    let params = searchUrl.searchParams;
+    if((params.get("type") ?? "artwork") != "artwork" || (params.get("mode") ?? "all") != "all")
+        return true;
+
+    // Searching titles and captions only is a different search, and exact searches only match some tags.  Tags
+    // and captions together find everything.
+    if(!["tag", "tag_tc"].includes(params.get("s_mode") ?? "tag"))
+        return true;
+
+    return [...params].some(([key, value]) => value != "" && !parametersWithoutFilters.has(key));
+}
+
 // Return the URL for a search with all of its filters removed.  Only the search terms are kept, and the
 // search type is reset.
 export function getSearchUrlWithoutFilters(searchUrl)

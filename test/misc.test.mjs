@@ -10,7 +10,7 @@ import NewWorks, { getSearchKey } from '../web/vview/misc/new-works.js';
 
 const { splitSearchTags } = await import('../web/vview/util/pixiv.js');
 const { addMonths } = await import('../web/vview/util/other.js');
-const { getSearchRequest, getSearchResults, getSearchUrlWithoutFilters } =
+const { getSearchRequest, getSearchResults, getSearchUrlWithoutFilters, searchHasFilters } =
     await import('../web/vview/sites/pixiv/search-request.js');
 const { default: EncodeMKV } = await import('../web/vview/misc/encode-mkv.js');
 const { default: SavedSearchTags } = await import('../web/vview/misc/saved-search-tags.js');
@@ -109,6 +109,14 @@ test("resetting a search only keeps the tags", () => {
     let hash = "#ppixiv?popsort=hybrid&rank=rate&hide-bookmarked=1";
     let url = getSearchUrlWithoutFilters(`https://www.pixiv.net/search?q=a%20-b${filters}${hash}`);
     assert.equal(url.href, "https://www.pixiv.net/search?s_mode=tag&type=artwork&q=a+-b#ppixiv");
+});
+
+test("which searches have filters", () => {
+    let hasFilters = (query) => searchHasFilters(new URL(`https://www.pixiv.net/search?q=a&${query}`));
+    for(let query of ["", "s_mode=tag&type=artwork", "p=2&order=date_d", "s_mode=tag_tc", "mode=all&scd="])
+        assert.equal(hasFilters(query), false, query);
+    for(let query of ["type=manga", "mode=safe", "s_mode=tag_full", "s_mode=tc", "scd=2026-01-01", "blt=100", "ai_type=1"])
+        assert.equal(hasFilters(query), true, query);
 });
 
 test("full-width spaces separate search tags", () => {

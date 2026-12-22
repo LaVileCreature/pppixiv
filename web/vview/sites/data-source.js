@@ -638,11 +638,12 @@ export default class DataSource extends EventTarget
     }
 
     // Data sources with the newest works first call this when they load a page, before returning it.  key
-    // identifies the list.
-    async updateNewWorks(key, illustIds, { page })
+    // identifies the list.  If the list is filtered, set filtered to true.  This shows which works are new, but
+    // doesn't count as looking at the list, since there may be new works that aren't shown.
+    async updateNewWorks(key, illustIds, { page, filtered=false })
     {
         // Only the first page has the newest works.  We need to know what's new for other pages too.
-        if(page == 1)
+        if(page == 1 && !filtered)
         {
             let baseline = await ppixiv.newWorks.visit(key, illustIds);
             this._newWorksBaseline ??= baseline;

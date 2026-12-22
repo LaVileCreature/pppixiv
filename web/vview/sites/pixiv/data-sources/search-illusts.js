@@ -33,7 +33,7 @@ import Widget from '/vview/widgets/widget.js';
 import SavedSearchTags from '/vview/misc/saved-search-tags.js';
 import { TagSearchBoxWidget } from '/vview/widgets/tag-search-dropdown.js';
 import { DropdownMenuOpener } from '/vview/widgets/dropdown.js';
-import { getSearchRequest, getSearchResults, getSearchUrlWithoutFilters } from '/vview/sites/pixiv/search-request.js';
+import { getSearchRequest, getSearchResults, getSearchUrlWithoutFilters, searchHasFilters } from '/vview/sites/pixiv/search-request.js';
 import { hasExcludedTags } from '/vview/misc/search-tags.js';
 import { getSearchKey } from '/vview/misc/new-works.js';
 import RequestCache from '/vview/misc/request-cache.js';
@@ -189,7 +189,10 @@ export default class DataSource_Search extends DataSource
         // Mark works that were posted since the last time the user looked at this search.  This only makes
         // sense if they're sorted by date.
         if((this.url.searchParams.get("order") ?? "date_d") == "date_d")
-            await this.updateNewWorks(getSearchKey(tags), illusts.map(({ id }) => id), { page });
+        {
+            let filtered = searchHasFilters(this.url);
+            await this.updateNewWorks(getSearchKey(tags), illusts.map(({ id }) => id), { page, filtered });
+        }
 
         // Populate thumbnail data with this data.
         let mediaIds = await ppixiv.mediaCache.addMediaInfosPartial(illusts, "normal");
