@@ -297,6 +297,8 @@ export default class DragImageChanger extends Actor
                 return { }
 
             let earlyIllustData = await ppixiv.mediaCache.getMediaInfo(mediaId, { full: false });
+            if(ppixiv.mediaCache.hasMediaLoadError(mediaId))
+                earlyIllustData = null;
             return { mediaId, earlyIllustData };
         } finally {
             let cancelled = sentinel != this.addingViewer;

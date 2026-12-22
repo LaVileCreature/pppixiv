@@ -80,13 +80,14 @@ export default class MediaCache extends EventTarget
         if(mediaId == null)
             return null;
 
+        // If we already have the image data, just return it.  Do this even if loading it failed, since we can
+        // still have partial info from a search.
+        if(this._mediaInfo[mediaId] != null && (!full || this._mediaInfo[mediaId].full))
+            return Promise.resolve(this._mediaInfo[mediaId]);
+
         // Stop if we know this illust doesn't exist.
         if(this._loadErrors.has(mediaId))
             return null;
-
-        // If we already have the image data, just return it.
-        if(this._mediaInfo[mediaId] != null && (!full || this._mediaInfo[mediaId].full))
-            return Promise.resolve(this._mediaInfo[mediaId]);
 
         // If there's already a load in progress, wait for the running promise.  Note that this
         // promise will add to this._mediaInfo if it succeeds, but it won't necessarily return
@@ -126,6 +127,12 @@ export default class MediaCache extends EventTarget
     {
         mediaId = helpers.mediaId.getMediaIdFirstPage(mediaId);
         return this._loadErrors.getMessage(mediaId);
+    }
+
+    // Return true if loading full info failed and we shouldn't try again yet.  We may still have partial info.
+    hasMediaLoadError(mediaId)
+    {
+        return this._loadErrors.has(helpers.mediaId.getMediaIdFirstPage(mediaId));
     }
 
     // Allow loading media that failed to load again, if the user asked us to try again.
@@ -218,6 +225,7 @@ export default class MediaCache extends EventTarget
             startLoading(partialInfo.illustType, partialInfo.pageCount);
     
         // If we don't have illust data, block while it loads.
+        let requestedAt = performance.now();
         if(mediaInfo == null)
         {
             let illustResultPromise = helpers.pixivRequest.get(`/ajax/illust/${illustId}`, {});
@@ -320,6 +328,11 @@ export default class MediaCache extends EventTarget
         delete mediaInfo.userIllusts;
 
         ppixiv.guessImageUrl.addInfo(mediaInfo);
+
+        // If the user added or removed a bookmark while this was loading, this may be from before the change.
+        let currentInfo = this._mediaInfo[mediaId];
+        if(currentInfo?.bookmarkChangedSince(requestedAt))
+            mediaInfo.bookmarkData = currentInfo.bookmarkData;
 
         return this.addFullMediaInfo(mediaInfo);
     }
@@ -612,7 +625,8 @@ export default class MediaCache extends EventTarget
 
         MediaInfo.callMediaInfoModifiedCallbacks(mediaId);
 
-        return mediaInfo;
+        // Return the object that we keep, so changes made to it aren't lost.
+        return this._mediaInfo[mediaId];
     }
 
     // Return true if all thumbs in mediaIds have been loaded, or are currently loading.

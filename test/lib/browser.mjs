@@ -25,5 +25,6 @@ export function makeSettings(values={})
         values,
         get: (key, defaultValue) => structuredClone(values[key] ?? defaultValue),
         set: (key, value) => { values[key] = structuredClone(value); },
+        addEventListener: () => { },
     };
 }

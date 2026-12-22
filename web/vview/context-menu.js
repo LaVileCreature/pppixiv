@@ -893,7 +893,9 @@ export default class ContextMenu extends Widget
                 if(mediaId == null)
                     return;
 
-                let mediaInfo = await ppixiv.mediaCache.getMediaInfo(mediaId, { full: false });
+                let mediaInfo = await Actions.getMediaInfoForAction(mediaId);
+                if(mediaInfo == null)
+                    return;
 
                 // Ctrl-Shift-Alt-B: add a bookmark tag
                 if(e.altKey && e.shiftKey)
@@ -953,7 +955,10 @@ export default class ContextMenu extends Widget
 
                 // Download the image or video by default.  If alt is pressed and the image has
                 // multiple pages, download a ZIP instead.
-                let mediaInfo = await ppixiv.mediaCache.getMediaInfo(mediaId, { full: false });
+                let mediaInfo = await Actions.getMediaInfoForAction(mediaId);
+                if(mediaInfo == null)
+                    return;
+
                 let downloadType = "image";
                 if(Actions.isDownloadTypeAvailable("image", mediaInfo))
                     downloadType = "image";

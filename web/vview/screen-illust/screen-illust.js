@@ -330,6 +330,10 @@ export default class ScreenIllust extends Screen
         // but it can block if we're loading from scratch.
         let earlyIllustData = await ppixiv.mediaCache.getMediaInfo(mediaId, { full: false });
 
+        // If we already know that the rest can't be loaded, show the error.
+        if(ppixiv.mediaCache.hasMediaLoadError(mediaId))
+            earlyIllustData = null;
+
         // If we were deactivated while waiting for image info or the image we want to show has changed, stop.
         if(!this.active || this._wantedMediaId != mediaId)
         {

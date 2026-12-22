@@ -159,7 +159,8 @@ export default class ViewerImages extends Viewer
     // If media info changes, refresh in case any image URLs have changed.
     _mediaInfoModified({mediaId})
     {
-        if(mediaId != this.mediaId)
+        // This is always sent for the first page.
+        if(mediaId != helpers.mediaId.getMediaIdFirstPage(this.mediaId))
             return;
 
         this._refreshFromMediaInfo();

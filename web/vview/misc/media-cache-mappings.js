@@ -142,9 +142,8 @@ export default class MediaCacheMappings
             // or null if not bookmarked.
             //
             // A couple sources of thumbnail data (bookmark_new_illust.php and search.php)
-            // don't return the bookmark ID.  We don't use this (we only edit bookmarks from
-            // the image page, where we have full image data), so we omit bookmarkId from this
-            // data.
+            // don't return the bookmark ID.  Actions loads full info if it needs the ID and we
+            // don't have it.
             //
             // Some pages return buggy results.  /ajax/user/id/profile/all includes bookmarkData,
             // but private is always false, so we can't tell if it's a private bookmark.  This is
@@ -155,10 +154,12 @@ export default class MediaCacheMappings
             if(mediaInfo.is_bookmarked)
             {
                 remappedMediaInfo.bookmarkData = {
-                    // See above.
-                    // bookmarkId: mediaInfo.bookmark_id,
                     private: mediaInfo.bookmark_illust_restrict == 1,
                 };
+
+                // See above.
+                if(mediaInfo.bookmark_id)
+                    remappedMediaInfo.bookmarkData.id = mediaInfo.bookmark_id.toString();
             }
 
             // illustType can be a string in these instead of an int, so convert it.

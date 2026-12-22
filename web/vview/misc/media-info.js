@@ -78,7 +78,17 @@ export default class MediaInfo
     get previewUrls() { return this._getInfo("previewUrls"); }
 
     // If the post is bookmarked, this is Pixiv bookmark data.  Otherwise, this is null.
-    get bookmarkData() { return this._getInfo("bookmarkData"); }      set bookmarkData(value) { this._setInfo("bookmarkData", value); }
+    // This always has an ID for full media info, but some lists don't include it.
+    get bookmarkData() { return this._getInfo("bookmarkData"); }
+    set bookmarkData(value)
+    {
+        this._bookmarkChangedAt = performance.now();
+        this._setInfo("bookmarkData", value);
+    }
+
+    // Return true if the user changed the bookmark after the given performance.now() time.
+    bookmarkChangedSince(time) { return this._bookmarkChangedAt != null && this._bookmarkChangedAt >= time; }
+
     get createDate() { return this._getInfo("createDate"); }
     get tagList() { return this._getInfo("tagList"); }
     get aiType() { return this._getInfo("aiType", 0); }
@@ -231,6 +241,10 @@ export default class MediaInfo
                 console.assert(value == this._info.mediaId, `Can't change media ID from ${this._info.mediaId} to ${value}`);
                 continue;
             }
+
+            // If this comes from a list that doesn't include bookmark IDs, keep the one we have.
+            if(key == "bookmarkData" && value != null && value.id == null && this._info.bookmarkData?.id != null)
+                value = { ...value, id: this._info.bookmarkData.id };
 
             this._info[key] = value;
         }        

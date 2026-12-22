@@ -39,9 +39,9 @@ export class GetMediaInfo extends AsyncLookup
 
         this._info = { }
 
-        // Refresh when the image data changes.
+        // Refresh when the image data changes.  This is always sent for the first page.
         ppixiv.mediaCache.addEventListener("mediamodified", (e) => {
-            if(e.mediaId == this._id)
+            if(this._id != null && e.mediaId == helpers.mediaId.getMediaIdFirstPage(this._id))
                 this.refresh();
         }, this._signal);
     }
@@ -246,7 +246,10 @@ export class BookmarkButtonWidget extends IllustWidget
 
         this._fireOnEdited();
 
-        let mediaInfo = await ppixiv.mediaCache.getMediaInfo(this._mediaId, { full: false });
+        let mediaInfo = await Actions.getMediaInfoForAction(this._mediaId);
+        if(mediaInfo == null)
+            return;
+
         let privateBookmark = this.bookmarkType == "private";
 
         // If the image is bookmarked and a delete bookmark button or the same privacy button was clicked, remove the bookmark.

@@ -12,12 +12,46 @@ import { helpers } from '/vview/misc/helpers.js';
 
 export default class Actions
 {
+    // Return partial media info for an action.  If it can't be loaded, tell the user and return null.
+    static async getMediaInfoForAction(mediaId)
+    {
+        let mediaInfo = await ppixiv.mediaCache.getMediaInfo(mediaId, { full: false });
+        if(mediaInfo == null)
+        {
+            let error = ppixiv.mediaCache.getMediaLoadError(mediaId) ?? "Unknown error";
+            ppixiv.message.show(`Couldn't load this work: ${error}`);
+        }
+        return mediaInfo;
+    }
+
+    // Like getMediaInfoForAction, but if the image is bookmarked, make sure we know the bookmark's ID.  Rankings
+    // and a few other lists don't include it, and we can't change the bookmark without it.
+    static async _getMediaInfoForBookmark(mediaId)
+    {
+        let mediaInfo = await Actions.getMediaInfoForAction(mediaId);
+        if(mediaInfo?.bookmarkData == null || mediaInfo.bookmarkData.id != null)
+            return mediaInfo;
+
+        await ppixiv.mediaCache.refreshMediaInfo(mediaId);
+
+        // The image might not be bookmarked anymore.
+        if(mediaInfo.bookmarkData != null && mediaInfo.bookmarkData.id == null)
+        {
+            let error = ppixiv.mediaCache.getMediaLoadError(mediaId) ?? "Unknown error";
+            ppixiv.message.show(`Couldn't load the bookmark: ${error}`);
+            return null;
+        }
+        return mediaInfo;
+    }
+
     // Set a bookmark.  Any existing bookmark will be overwritten.
     static async _bookmarkAddInternal(mediaId, options)
     {
         let illustId = helpers.mediaId.toIllustIdAndPage(mediaId)[0];
-        let mediaInfo = await ppixiv.mediaCache.getMediaInfo(mediaId, { full: false });
-        
+        let mediaInfo = await Actions._getMediaInfoForBookmark(mediaId);
+        if(mediaInfo == null)
+            return;
+
         if(options == null)
             options = {};
 
@@ -96,15 +130,17 @@ export default class Actions
         if(helpers.mediaId.isLocal(mediaId))
             return await this._localBookmarkAdd(mediaId, options);
 
-        if(options == null)
-            options = {};
+        options = { ...options };
 
-        // If bookmark_privately_by_default is enabled and private wasn't specified
-        // explicitly, set it to true.
-        if(options.private == null && ppixiv.settings.get("bookmark_privately_by_default"))
+        let mediaInfo = await Actions._getMediaInfoForBookmark(mediaId);
+        if(mediaInfo == null)
+            return;
+
+        // If bookmark_privately_by_default is enabled and private wasn't specified explicitly, make new
+        // bookmarks private.  Don't change the privacy of existing bookmarks.
+        if(mediaInfo.bookmarkData == null && options.private == null &&
+            ppixiv.settings.get("bookmark_privately_by_default"))
             options.private = true;
-
-        let mediaInfo = await ppixiv.mediaCache.getMediaInfo(mediaId, { full: false });
 
         console.log(`Add bookmark for ${mediaId}, options:`, options);
 
@@ -153,30 +189,20 @@ export default class Actions
             disableAutoLike: true,
         };
 
-        if("private" in options)
-            bookmarkParams.private = options.private;
-        else
-            bookmarkParams.private = mediaInfo.bookmarkData.private;
+        // If we're only changing the tags, private is null.  We always have tags here.
+        bookmarkParams.private = options.private ?? mediaInfo.bookmarkData.private;
+        bookmarkParams.tags = options.tags;
 
-        if("tags" in options)
-            bookmarkParams.tags = options.tags;
-        else
-            bookmarkParams.tags = bookmarkTags;
-
-        // Only update recent tags if we're modifying tags.
-        if(options.tags != null)
+        // Only add new tags to recent tags.  If a bookmark has tags "a b" and is being
+        // changed to "a b c", only add "c" to recently-used tags, so we don't bump tags
+        // that aren't changing.
+        for(let tag of options.tags)
         {
-            // Only add new tags to recent tags.  If a bookmark has tags "a b" and is being
-            // changed to "a b c", only add "c" to recently-used tags, so we don't bump tags
-            // that aren't changing.
-            for(let tag of options.tags)
-            {
-                let isNewTag = bookmarkTags.indexOf(tag) == -1;
-                if(isNewTag)
-                    RecentBookmarkTags.updateRecentBookmarkTags([tag]);
-            }
+            let isNewTag = bookmarkTags.indexOf(tag) == -1;
+            if(isNewTag)
+                RecentBookmarkTags.updateRecentBookmarkTags([tag]);
         }
-        
+
         return await Actions._bookmarkAddInternal(mediaId, bookmarkParams);
     }
 
@@ -185,7 +211,10 @@ export default class Actions
         if(helpers.mediaId.isLocal(mediaId))
             return await this._localBookmarkRemove(mediaId);
 
-        let mediaInfo = await ppixiv.mediaCache.getMediaInfo(mediaId, { full: false });
+        let mediaInfo = await Actions._getMediaInfoForBookmark(mediaId);
+        if(mediaInfo == null)
+            return;
+
         if(mediaInfo.bookmarkData == null)
         {
             console.log("Not bookmarked");
@@ -220,7 +249,10 @@ export default class Actions
 
     static async _localBookmarkAdd(mediaId, options)
     {
-        let mediaInfo = await ppixiv.mediaCache.getMediaInfo(mediaId, { full: false });
+        let mediaInfo = await Actions.getMediaInfoForAction(mediaId);
+        if(mediaInfo == null)
+            return;
+
         let bookmarkOptions = { };
         if(options.tags != null)
             bookmarkOptions.tags = options.tags;
@@ -251,7 +283,10 @@ export default class Actions
 
     static async _localBookmarkRemove(mediaId)
     {
-        let mediaInfo = await ppixiv.mediaCache.getMediaInfo(mediaId, { full: false });
+        let mediaInfo = await Actions.getMediaInfoForAction(mediaId);
+        if(mediaInfo == null)
+            return;
+
         if(mediaInfo.bookmarkData == null)
         {
             console.log("Not bookmarked");
@@ -276,7 +311,10 @@ export default class Actions
         if(helpers.mediaId.isLocal(mediaId))
             return;
 
-        let mediaInfo = await ppixiv.mediaCache.getMediaInfo(mediaId, { full: false });
+        let mediaInfo = await Actions._getMediaInfoForBookmark(mediaId);
+        if(mediaInfo == null)
+            return;
+
         if(!mediaInfo.bookmarkData)
         {
             console.log(`Illust ${mediaId} wasn't bookmarked`);
