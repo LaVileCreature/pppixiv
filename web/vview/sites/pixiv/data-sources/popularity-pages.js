@@ -327,7 +327,11 @@ export default class PopularityPages
             // This works for any artist's works, and includes the user's bookmarks.
             let { userId } = ppixiv.pixivInfo;
             for(let start = 0; start < mediaIds.length; start += worksPerPage)
-                await ppixiv.mediaCache.batchGetMediaInfoPartial(mediaIds.slice(start, start + worksPerPage), { userId });
+            {
+                // Use force to try works that failed to load a moment ago again.  Otherwise, we'd think they don't
+                // exist anymore.
+                await ppixiv.mediaCache.batchGetMediaInfoPartial(mediaIds.slice(start, start + worksPerPage), { userId, force: true });
+            }
 
             // The index doesn't know if the user bookmarked a work since it was created.
             let loaded = this._getWorks(mediaIds);
@@ -423,6 +427,7 @@ export default class PopularityPages
     {
         let viewingUserId = this._dataSource.viewingUserId;
         let isHiddenBySettings = ppixiv.muting.getHiddenFilter({ viewingUserId });
+        let isMuted = ppixiv.muting.getMutedFilter({ viewingUserId });
         let works = [];
         for(let mediaId of mediaIds)
         {
@@ -432,13 +437,10 @@ export default class PopularityPages
 
             // Leave out muted works, so we don't look up bookmark counts for them.  If we're viewing an
             // artist, only do this for muted tags.
-            let { illustId, createDate, tagList, userId } = mediaInfo;
+            let { illustId, createDate } = mediaInfo;
             works.push({
                 illustId, mediaId, createDate,
-                hidden: ppixiv.muting.anyTagMuted(tagList) != null ||
-                    (ppixiv.muting.isUserIdMuted(userId) && userId != viewingUserId) ||
-                    isHiddenBySettings?.(mediaInfo) ||
-                    this._isHidden(mediaInfo),
+                hidden: isMuted(mediaInfo) || isHiddenBySettings?.(mediaInfo) || this._isHidden(mediaInfo),
             });
         }
         return works;
