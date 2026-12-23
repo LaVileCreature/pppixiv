@@ -54,9 +54,6 @@ export default class FixChromeClicks
 
     stopWaitingForRelease()
     {
-        if(this.pressedNode == null)
-            return;
-
         window.removeEventListener("pointerup", this.onpointer, true);
         window.removeEventListener("pointermove", this.onpointer, true);
         this.pressedNode = null;
@@ -87,7 +84,13 @@ export default class FixChromeClicks
         }
 
         if(this.pressedNode == null)
+        {
+            // Another button was clicked.  Don't keep listening, or we'd send an extra click for the next one
+            // outside of our container.
+            if(e.buttons == 0)
+                this.stopWaitingForRelease();
             return;
+        }
 
         let pressedNode = this.pressedNode;
 

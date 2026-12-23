@@ -343,7 +343,7 @@ export default class ContextMenu extends Widget
             }
 
             // Right-clicking again closes the menu.  If this is somewhere else, open it there.
-            if(this._keptOpen)
+            if(this._keptOpen || (this.toggleMode && this.visible))
             {
                 let insideMenu = this.root.contains(e.target);
                 this.hide();
@@ -369,18 +369,17 @@ export default class ContextMenu extends Widget
             if(navigator.userAgent.indexOf("Firefox/") == -1 && ppixiv.settings.get("invert-popup-hotkey"))
                 this.shiftWasPressed = !this.shiftWasPressed;
             if(this.shiftWasPressed)
+            {
+                // We won't be told when it's released.
+                this._buttonsDown[buttonName] = false;
                 return;
+            }
 
             e.preventDefault();
             e.stopPropagation();
 
-            if(this.toggleMode && this.visible)
-                this.hide();
-            else
-            {
-                this.show({x: e.clientX, y: e.clientY, target: e.target});
-                this._openedByPress = { time: performance.now(), x: e.clientX, y: e.clientY };
-            }
+            this.show({x: e.clientX, y: e.clientY, target: e.target});
+            this._openedByPress = { time: performance.now(), x: e.clientX, y: e.clientY };
         } else {
             // Releasing the left or right mouse button hides the menu if both the left
             // and right buttons are released.  Pressing right, then left, then releasing
@@ -476,6 +475,10 @@ export default class ContextMenu extends Widget
 
         if(down)
         {
+            // If it's already open, keep showing the same work.
+            if(this.visible)
+                return;
+
             let x = PointerListener.latestMouseClientPosition[0];
             let y = PointerListener.latestMouseClientPosition[1];
             let node = this._getHoveredElement();
@@ -1199,11 +1202,12 @@ export default class ContextMenu extends Widget
         e.preventDefault();
         e.stopImmediatePropagation();
 
-        if(!this.hideTemporarily)
+        if(!this.hideTemporarily && !this._keptOpen)
         {
             // Hide the popup menu.  It remains open, so hide() will still be called when
             // the right mouse button is released and the overall flow remains unchanged, but
-            // the popup itself will be hidden.
+            // the popup itself will be hidden.  If no button is being held, leave it where it
+            // is, so the wheel keeps zooming.
             this.hideTemporarily = true;
         }
 
