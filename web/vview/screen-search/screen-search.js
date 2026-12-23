@@ -65,6 +65,14 @@ export default class ScreenSearch extends Screen
                 ppixiv.settings.get("ui-on-hover") && !ppixiv.mobile);
             ppixiv.settings.addEventListener("ui-on-hover", refreshUiOnHover, { signal: this.shutdownSignal });
             refreshUiOnHover();
+
+            // Hide the UI while scrolling down, and show it when scrolling up.
+            new ScrollListener({
+                scroller: this.querySelector(".search-results"),
+                parent: this,
+                stickyUiNode: searchDesktopUiBox,
+                onchange: ({ scrolledForwards }) => helpers.html.setClass(searchDesktopUiBox, "scrolled-down", scrolledForwards),
+            });
         }
 
         if(ppixiv.mobile)

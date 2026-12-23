@@ -1240,6 +1240,11 @@ body.hide-r18g .r18g { display: none; }
         &:not(.ui-on-hover)
         {
             top: 0;
+
+            // Hide while scrolling down, unless it's being used.  Move far enough to hide the shadow too.
+            &.scrolled-down:not(.hover):not(.force-open):not(:has(:focus-visible)) {
+                top: calc(-1 * var(--ui-box-height) - 25px);
+            }
         }
 
         // If .ui-on-hover is set, switch to showing the top UI when it's hovered instead of sticky.

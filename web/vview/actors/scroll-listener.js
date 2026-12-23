@@ -248,17 +248,11 @@ class ImmediateChildrenListener extends Actor
     {
         this._onchange({node, added: false});
 
-        let isContents = getComputedStyle(node).display == "contents";
-        if(isRoot || isContents)
+        // If we were watching this node's children, they were removed too.
+        if(this._watching.delete(node))
         {
-            console.assert(this._watching.has(node));
-            this._watching.remove(node);
-            this._mutationObserver.unobserve(node, { childList: true });
-
             for(let child of node.children)
-            {
                 this._nodeRemoved(child);
-            }
         }
     }
 }
