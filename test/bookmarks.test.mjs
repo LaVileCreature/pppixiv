@@ -59,6 +59,26 @@ function setup({ settings={}, bookmarkData=null, get=async() => makeResponse(boo
     return { mediaCache, posted, messages, getBookmark };
 }
 
+test("private bookmarks stay private when changing tags", async() => {
+    // Artist pages always say that bookmarks are public.
+    let bookmarkData = { id: "5", private: false };
+    let { posted, getBookmark } = setup({ bookmarkData, get: async() => makeResponse({ id: "5", private: true }) });
+    await Actions.bookmarkAdd(mediaId, { tags: ["a", "b"] });
+    assert.equal(posted[0].restrict, 1);
+    assert.equal(getBookmark().private, true);
+
+    // If we can't find out, don't change it.
+    let failed = setup({ bookmarkData, get: async() => ({ error: true, message: "Offline" }) });
+    await Actions.bookmarkAdd(mediaId, { tags: ["a", "b"] });
+    assert.deepEqual(failed.posted, []);
+    assert.match(failed.messages[0], /Offline/);
+
+    // We don't need to know if it's being changed.
+    let changed = setup({ bookmarkData, get: async() => assert.fail() });
+    await Actions.bookmarkAdd(mediaId, { tags: ["a", "b"], private: true });
+    assert.equal(changed.posted[0].restrict, 1);
+});
+
 test("only new bookmarks are private by default", async() => {
     let settings = { bookmark_privately_by_default: true };
 

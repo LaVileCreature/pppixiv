@@ -27,16 +27,21 @@ export default class Actions
 
     // Like getMediaInfoForAction, but if the image is bookmarked, make sure we know the bookmark's ID.  Rankings
     // and a few other lists don't include it, and we can't change the bookmark without it.
-    static async _getMediaInfoForBookmark(mediaId)
+    //
+    // Works on artist pages always say that their bookmark is public.  If needsPrivacy is true, make sure we
+    // know whether it's really private.
+    static async _getMediaInfoForBookmark(mediaId, { needsPrivacy=false }={})
     {
         let mediaInfo = await Actions.getMediaInfoForAction(mediaId);
-        if(mediaInfo?.bookmarkData == null || mediaInfo.bookmarkData.id != null)
+        let isComplete = () => mediaInfo.bookmarkData == null ||
+            (mediaInfo.bookmarkData.id != null && (!needsPrivacy || ppixiv.mediaCache.getMediaInfoSync(mediaId) != null));
+        if(mediaInfo == null || isComplete())
             return mediaInfo;
 
         await ppixiv.mediaCache.refreshMediaInfo(mediaId);
 
         // The image might not be bookmarked anymore.
-        if(mediaInfo.bookmarkData != null && mediaInfo.bookmarkData.id == null)
+        if(!isComplete())
         {
             let error = ppixiv.mediaCache.getMediaLoadError(mediaId) ?? "Unknown error";
             ppixiv.message.show(`Couldn't load the bookmark: ${error}`);
@@ -133,7 +138,9 @@ export default class Actions
 
         options = { ...options };
 
-        let mediaInfo = await Actions._getMediaInfoForBookmark(mediaId);
+        // Changing tags replaces the bookmark, so we need to know its privacy if it isn't being changed.
+        let needsPrivacy = options.tags != null && options.private == null;
+        let mediaInfo = await Actions._getMediaInfoForBookmark(mediaId, { needsPrivacy });
         if(mediaInfo == null)
             return;
 
