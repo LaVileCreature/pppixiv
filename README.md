@@ -33,7 +33,7 @@ Viewing works:
 
 - Thumbnails show the title and artist under the cursor, and the number of bookmarks if it's already known.
 - The right-click menu stays open after a quick click. It still works by holding the button.
-- Everything can be used with the keyboard. Press **?** for a list of shortcuts.
+- Almost everything can be used with the keyboard. Press **?** for a list of shortcuts.
 - Choose how downloaded files are named in the settings, under **Other**.
 - Saving shows its progress, retries failed pages and reports errors.
 - Searches, works, artists and images that fail to load show the error and can be retried.

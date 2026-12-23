@@ -2339,6 +2339,9 @@ body.hide-r18g .r18g { display: none; }
         .edit-button, .editing-only { display: none !important; }
     }
 
+    // Let touches drag these instead of scrolling.
+    .drag-handle, .drag-handle * { touch-action: none; }
+
     .edit-button, .group-suggestions-button, .check-group-button
     {
         align-items: center;

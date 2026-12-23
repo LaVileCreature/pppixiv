@@ -971,6 +971,14 @@ class TagSearchDropdownWidget extends widget
         targetTags ??= tags;
         entry.dataset.tag = targetTags;
 
+        // These are inside a link, so they have to be made focusable separately.
+        for(let button of entry.querySelectorAll(".edit-button:not(.drag-handle)"))
+        {
+            button.setAttribute("role", "button");
+            button.setAttribute("aria-label", button.dataset.popup);
+            button.tabIndex = 0;
+        }
+
         for(let name of classes)
             entry.classList.add(name);
 

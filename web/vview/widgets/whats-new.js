@@ -27,7 +27,7 @@ let updateHistory = [
                 known.</li>
                 <li>The right-click menu stays open after a quick click.  Holding the button works like before.</li>
                 <li>Nearby works are loaded ahead of time, and images that don't load are tried again.</li>
-                <li>Everything can be used with the keyboard.  Press ? to see all shortcuts.</li>
+                <li>Almost everything can be used with the keyboard.  Press ? to see all shortcuts.</li>
             </ul>
 
             <b>Downloads and data</b>
