@@ -40,7 +40,7 @@ These filters work without Premium in these modes:
 - **# Bookmarks** sets a minimum. Tiers below half of it aren't searched, so works with very outdated
   tags can be missed.
 - **Hide bookmarked** leaves out works you've bookmarked. This is decided when a work is found, so works
-  don't disappear while you're looking at them.
+  don't disappear while you're looking at them. It works in every other list too.
 
 Muted works are left out completely instead of being shown as muted, so no counts are requested for them.
 If the last 20 search pages only had hidden works, searching stops.
@@ -89,13 +89,25 @@ An index is used by every search that it has the works for:
 It isn't used for title and caption searches, or by **Popular recent**.
 
 Counts in an index get old. The first 120 works are counted again when they're shown if they need it, and
-**Update** does this for the rest, along with looking for new works.
+**Update** does this for the rest, along with looking for new works. **Update automatically** does this every
+day or week while a Pixiv tab is open. It's off by default, and doesn't continue indexes that are paused.
+
+Exported data includes indexes. Importing one that you already have keeps whichever was saved last.
 
 ## Artist pages
 
 **Popular** in an artist's Sort menu works the same way. An artist's own tag list says which users入り tags
 they have, so only those are requested. All of the artist's other works are then counted, newest first,
 and sorted with them.
+
+## Bookmarks and Following
+
+**Popular** sorts all of a user's bookmarks, or the ones with the selected tag. Public and private bookmarks are
+sorted together if both are shown.
+
+**Popular recent** in Following sorts the newest 1,200 works of the artists you follow.
+
+Neither uses the users入り tags, since these lists can't be searched for them.
 
 ## Code
 
@@ -124,7 +136,8 @@ and sorted with them.
   take a long time here. `startup` continues it.
 
 The mode is stored in the URL hash (`#ppixiv?popsort=hybrid` or `popsort=crawl`, and `order=popular` for
-artists), along with `rank=day` or `rank=view`.
+artists, bookmarks and Following), along with `rank=day` or `rank=view`. The **Sort new searches by** setting
+only adds this to links to new searches, so existing links don't change.
 
 ## Rate limiting
 

@@ -3360,6 +3360,9 @@ svg.heart-image .delete {
     .text {
         margin: 1em 0;
         padding: 0 20px; /* inset horizontally a bit */
+
+        ul { margin: 0.5em 0 1em; padding-left: 1.25em; }
+        li { margin: 0.35em 0; }
     }
 
     .explanation-button {

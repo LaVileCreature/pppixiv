@@ -1,7 +1,42 @@
 import { helpers } from '/vview/misc/helpers.js';
 import widget from '/vview/widgets/widget.js';
 
+// Changes in this fork have a title, which is shown instead of the version.  The version is only used to know
+// which ones the user has seen, so it only needs to be higher than the previous one.
 let updateHistory = [
+    {
+        version: 260,
+        title: "popsort, December 23, 2026",
+        text: `
+            <b>Searches</b>
+            <ul>
+                <li>Save keeps a search with its sort and filters.  Open the search box to see how many new works
+                there are in each saved search, and click the number to view them.</li>
+                <li>New searches show popular works first.  This can be changed in settings, under "Thumbnail
+                options".</li>
+                <li>Bookmarks and Following can be sorted by popularity.</li>
+                <li>"Hide bookmarked" works in every list.</li>
+                <li>You can enter your own dates and number of bookmarks.  Filters that aren't used as often are in
+                "More filters".</li>
+                <li>Popularity indexes are in the main menu, and can be updated every day or week.</li>
+            </ul>
+
+            <b>Viewing</b>
+            <ul>
+                <li>Thumbnails show the title and artist under the cursor, and the number of bookmarks if it's
+                known.</li>
+                <li>The right-click menu stays open after a quick click.  Holding the button works like before.</li>
+                <li>Nearby works are loaded ahead of time, and images that don't load are tried again.</li>
+                <li>Everything can be used with the keyboard.  Press ? to see all shortcuts.</li>
+            </ul>
+
+            <b>Downloads and data</b>
+            <ul>
+                <li>Choose how downloaded files are named in settings, under "Other".</li>
+                <li>Exported data includes popularity indexes.</li>
+            </ul>
+        `,
+    },
     {
         version: 254,
         text: `
@@ -507,11 +542,14 @@ export default class WhatsNew extends widget
             `});
 
             let rev = entry.querySelector(".rev");
-            rev.innerText = "r" + update.version;
+            rev.innerText = update.title ?? "r" + update.version;
 
             // Link to the change list between this revision and the next revision that has release notes.
             let previousVersion = previousUpdate? ("r" + previousUpdate.version):"r1";
-            rev.href = `${githubTopURL}/compare/${previousVersion}...r${update.version}`;
+            if(update.title == null)
+                rev.href = `${githubTopURL}/compare/${previousVersion}...r${update.version}`;
+            else
+                rev.removeAttribute("href");
 
             entry.querySelector(".text").innerHTML = update.text;
             itemsBox.appendChild(entry);
