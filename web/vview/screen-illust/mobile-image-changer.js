@@ -417,6 +417,9 @@ export default class DragImageChanger extends Actor
             // Update the page URL to point to this viewer.
             let args = ppixiv.app.getMediaURL(draggedToViewer.mediaId);
             helpers.navigate(args, { addToHistory: false, sendPopstate: false });
+
+            // App does this when it navigates, but we didn't tell it about this.
+            ppixiv.imageTranslations.setDisplayedMediaId(draggedToViewer.mediaId);
         }
 
         let duration = 400;

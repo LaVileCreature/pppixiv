@@ -126,7 +126,11 @@ export default class ImageTranslations extends EventTarget
         let mediaInfo = ppixiv.mediaCache.getMediaInfoSync(mediaId, { full: true });
         if(mediaInfo == null)
         {
-            ppixiv.mediaCache.getMediaInfo(mediaId, { full: true }).then(() => {
+            ppixiv.mediaCache.getMediaInfo(mediaId, { full: true }).then((mediaInfo) => {
+                // Stop if it couldn't be loaded, so we don't keep trying.
+                if(mediaInfo == null)
+                    return;
+
                 console.log("Check queue after fetching info");
                 this._checkTranslationQueue();
             });
@@ -150,36 +154,38 @@ export default class ImageTranslations extends EventTarget
             if(this._translationRequests.size >= MaxParallelTranslationRequests)
                 break;
 
-            // XXX: this is settings-specific
-            let pageMediaId = helpers.mediaId.getMediaIdForPage(mediaId, page);
-
-            // Skip this page if we already have it, or if a request is already queued.
-            if(this._translations.has(this._getIdForMediaId(pageMediaId)) || this._translationRequests.has(this._getIdForMediaId(pageMediaId)))
-                continue;
-
-            // Start this translation.
-            let promise = this._getMediaIdTranslation(pageMediaId, page);
-            this._translationRequests.set(this._getIdForMediaId(pageMediaId), promise);
-
-            // Remove the request from the list when the promise finishes.
-            promise.finally(() => {
-                this._translationRequests.delete(this._getIdForMediaId(pageMediaId), promise);
-            });
-
-            promise.then(async() => {
-                // Delay a little before starting more requests, as an extra safety in case
-                // something is wrong
-                await helpers.other.sleep(250);
-
-                // See if we need to start another request when each promise finishes.  Only do
-                // this on success, so we don't get stuck in a loop if the promises are throwing.
-                this._checkTranslationQueue();
-
-                return false;
-            });
+            this._startTranslation(helpers.mediaId.getMediaIdForPage(mediaId, page));
         }
 
         this._refreshTranslationIndicator();
+    }
+
+    // Start translating a page with the current settings, unless we already have it or it's already being
+    // translated.  Full media info must be loaded.
+    _startTranslation(mediaId)
+    {
+        // The settings can change before this finishes, so don't get this again later.
+        let id = this._getIdForMediaId(mediaId);
+        if(this._translations.has(id) || this._translationRequests.has(id))
+            return;
+
+        let promise = this._getMediaIdTranslation(mediaId, id);
+        this._translationRequests.set(id, promise);
+
+        // Remove the request from the list when the promise finishes.
+        promise.finally(() => {
+            this._translationRequests.delete(id);
+        });
+
+        promise.then(async() => {
+            // Delay a little before starting more requests, as an extra safety in case
+            // something is wrong
+            await helpers.other.sleep(250);
+
+            // See if we need to start another request when each promise finishes.  Only do
+            // this on success, so we don't get stuck in a loop if the promises are throwing.
+            this._checkTranslationQueue();
+        });
     }
 
     // Set loadingTranslation if the loading indicator should be visible.
@@ -192,10 +198,12 @@ export default class ImageTranslations extends EventTarget
         helpers.html.setDataSet(document.documentElement.dataset, "loadingTranslation", showLoadingIndicator);
     }
 
-    async _getMediaIdTranslation(mediaId, page)
+    // Translate a page, and store the result as id.
+    async _getMediaIdTranslation(mediaId, id)
     {
         console.log(`Requesting translation for ${mediaId}`);
 
+        let [_, page] = helpers.mediaId.toIllustIdAndPage(mediaId);
         let mediaInfo = ppixiv.mediaCache.getMediaInfoSync(mediaId, { full: true });
         console.assert(mediaInfo != null);
 
@@ -226,7 +234,7 @@ export default class ImageTranslations extends EventTarget
             helpers.other.preloadImages([translationUrl]);
 
         // Store the translation URL.
-        this._translations.set(this._getIdForMediaId(mediaId), translationUrl);
+        this._translations.set(id, translationUrl);
 
         // Trigger a refresh for this image now that we have its translation image.
         this._callTranslationUrlsListeners();
@@ -586,7 +594,7 @@ export default class ImageTranslations extends EventTarget
     }
 
     // If translations are enabled for mediaId, wait for the translation result.  If translations
-    // are turned off, return immediately.
+    // are turned off, return immediately.  Full media info must be loaded.
     waitForTranslation(mediaId, { signal }={})
     {
         return new Promise((resolve) => {
@@ -599,7 +607,13 @@ export default class ImageTranslations extends EventTarget
                     return true;
                 }
 
-                return this._translations.has(this._getIdForMediaId(mediaId));
+                if(this._translations.has(this._getIdForMediaId(mediaId)))
+                    return true;
+
+                // Pages are only translated by themselves while the user is viewing them, so make sure that
+                // this one is.  This also starts again if the settings are changed while we're waiting.
+                this._startTranslation(mediaId);
+                return false;
             }
 
             // Just resolve now if the result is already ready.
