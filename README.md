@@ -106,11 +106,15 @@ files to a new GitHub release:
 gh release create v259.100 output/pppixiv.user.js output/pppixiv.meta.js
 ```
 
-## Credits and license
+## Credits
 
 ppixiv is made by its [original authors](https://github.com/ppixiv/ppixiv/graphs/contributors), and this repository
 keeps their full history. This fork isn't affiliated with them or with Pixiv, so please don't report its bugs to
 them.
 
-The original is in the public domain, except for portions under the MIT and BSD licenses, which are listed in the
+## License
+
+All changes made in this fork are under the [MIT license](LICENSE).
+
+The original ppixiv is in the public domain, except for portions under the MIT and BSD licenses, which are listed in the
 source.

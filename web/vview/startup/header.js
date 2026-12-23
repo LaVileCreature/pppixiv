@@ -3,6 +3,7 @@
 // @author      ppixiv, LaVileCreature
 // @namespace   https://github.com/LaVileCreature/pppixiv
 // @description Better Pixiv viewing | Sort by popularity without Premium | Fullscreen images | Faster searching | Bigger thumbnails | Download ugoira MKV | Ugoira seek bar | Download manga ZIP | One-click like, bookmark, follow | One-click zoom and pan
+// @license     MIT
 // @homepageURL https://github.com/LaVileCreature/pppixiv
 // @downloadURL https://github.com/LaVileCreature/pppixiv/releases/latest/download/pppixiv.user.js
 // @updateURL   https://github.com/LaVileCreature/pppixiv/releases/latest/download/pppixiv.meta.js
