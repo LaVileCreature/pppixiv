@@ -162,7 +162,7 @@ increasing the limits.
     python -m vview.build.build_ppixiv
     node --test test/*.mjs
 
-Install `output/ppixiv-main.user.js`, and disable the original ppixiv script.
+Install `output/pppixiv.user.js`, and disable the original ppixiv script.
 
 ## How Pixiv behaves
 

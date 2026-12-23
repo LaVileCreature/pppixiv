@@ -6,7 +6,7 @@ import widget from '/vview/widgets/widget.js';
 let updateHistory = [
     {
         version: 260,
-        title: "popsort, December 23, 2026",
+        title: "pppixiv, December 23, 2026",
         text: `
             <b>Searches</b>
             <ul>
@@ -528,7 +528,7 @@ export default class WhatsNew extends widget
         for(let node of itemsBox.querySelectorAll(".item"))
             node.remove();
 
-        let githubTopURL = "https://github.com/ppixiv/ppixiv/";
+        let githubTopURL = "https://github.com/LaVileCreature/pppixiv";
 
         for(let idx = 0; idx < updateHistory.length; ++idx)
         {

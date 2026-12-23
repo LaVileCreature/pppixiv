@@ -3,7 +3,7 @@ import urllib.parse
 from . import util
 from pathlib import Path
 
-# This builds the user script, output/ppixiv-main.user.js.
+# This builds the user script, output/pppixiv.user.js.
 
 def _root_path():
     return Path(os.getcwd())
@@ -86,13 +86,16 @@ class Build(object):
 
     def build_release(self):
         """
-        Build output/ppixiv-main.user.js, which is the whole script.
+        Build output/pppixiv.user.js, which is the whole script, and output/pppixiv.meta.js, which only
+        has its header.  Script managers download the header to check for updates.
         """
-        output_file = 'output/ppixiv-main.user.js'
-        print('Building: %s' % output_file)
+        header = self.build_header(version_name=self.get_release_version())
+        self._write_output('output/pppixiv.user.js', self.build_output(header))
+        self._write_output('output/pppixiv.meta.js', '\n'.join(header) + '\n')
 
-        data = self.build_output()
-        with open(output_file, 'w+b') as f:
+    def _write_output(self, path, data):
+        print('Building: %s' % path)
+        with open(path, 'w+b') as f:
             f.write(data.encode('utf-8'))
 
     def _make_temp_path(self):
@@ -202,13 +205,21 @@ class Build(object):
         return data
 
     def build_header(self, *, version_name):
+        """
+        Return the lines of the user script's header.
+        """
         result = []
         with open('web/vview/startup/header.js', 'rt', encoding='utf-8') as input_file:
             for line in input_file.readlines():
                 result.append(line.strip())
 
+        # Include the icon, so script managers don't need to download it from somewhere.
+        icon = Path('web/resources/activate-icon.png').read_bytes()
+        result.append('// @icon        data:image/png;base64,%s' % base64.b64encode(icon).decode('ascii'))
+
         # Add @version.
         result.append('// @version     %s' % version_name)
+        result.append('// ==/UserScript==')
 
         return result
 
@@ -329,9 +340,8 @@ class Build(object):
         output_file_js.unlink()
         return script
 
-    def build_output(self):
-        result = self.build_header(version_name=self.get_release_version())
-        result.append(f'// ==/UserScript==')
+    def build_output(self, header):
+        result = list(header)
 
         # Encapsulate the script.
         result.append('(function() {\n')

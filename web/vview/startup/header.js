@@ -1,13 +1,14 @@
 // ==UserScript==
-// @name        ppixiv for Pixiv (popsort)
+// @name        pppixiv
 // @author      ppixiv, LaVileCreature
-// @namespace   ppixiv-popsort
-// @description Better Pixiv viewing | Fullscreen images | Faster searching | Bigger thumbnails | Download ugoira MKV | Ugoira seek bar | Download manga ZIP | One-click like, bookmark, follow | One-click zoom and pan
-// @homepage    https://github.com/ppixiv/ppixiv
+// @namespace   https://github.com/LaVileCreature/pppixiv
+// @description Better Pixiv viewing | Sort by popularity without Premium | Fullscreen images | Faster searching | Bigger thumbnails | Download ugoira MKV | Ugoira seek bar | Download manga ZIP | One-click like, bookmark, follow | One-click zoom and pan
+// @homepageURL https://github.com/LaVileCreature/pppixiv
+// @downloadURL https://github.com/LaVileCreature/pppixiv/releases/latest/download/pppixiv.user.js
+// @updateURL   https://github.com/LaVileCreature/pppixiv/releases/latest/download/pppixiv.meta.js
 // @match       https://*.pixiv.net/*
 // @run-at      document-start
 // @noframes
-// @icon        https://ppixiv.org/ppixiv.png
 // @grant       GM.xmlHttpRequest
 // @grant       GM.setValue
 // @grant       GM.getValue
