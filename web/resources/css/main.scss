@@ -1889,6 +1889,32 @@ body.hide-r18g .r18g { display: none; }
     html.phone & { flex-wrap: wrap; }
 }
 
+// The list of shortcuts in settings.
+.shortcuts {
+    line-height: 1.4;
+    padding-right: 1em;
+
+    p { margin: 0 0 1em; color: #bbb; }
+    h2 { font-size: 1.1em; margin: 1.25em 0 0.5em; }
+
+    dl {
+        display: grid;
+        grid-template-columns: 14em 1fr;
+        gap: 0.4em 1.5em;
+        margin: 0;
+    }
+    dd { margin: 0; }
+
+    kbd {
+        font: inherit;
+        padding: 0 0.4em;
+        border: 1px solid #555;
+        border-radius: 3px;
+        background-color: #2a2a2a;
+        white-space: nowrap;
+    }
+}
+
 // A dropdown with several groups of filters.
 .filter-groups {
     display: grid;

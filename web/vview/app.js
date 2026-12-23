@@ -8,7 +8,7 @@ import ContextMenu from '/vview/context-menu.js';
 import Muting from '/vview/misc/muting.js';
 import SendImage, { LinkThisTabPopup, SendHerePopup } from '/vview/misc/send-image.js';
 import Settings from '/vview/misc/settings.js';
-import { SlideshowStagingDialog } from '/vview/widgets/settings-widgets.js';
+import { SettingsDialog, SlideshowStagingDialog } from '/vview/widgets/settings-widgets.js';
 import DialogWidget from '/vview/widgets/dialog.js';
 import MessageWidget from '/vview/widgets/message-widget.js';
 import Tooltips from '/vview/widgets/tooltips.js';
@@ -875,6 +875,14 @@ export default class App
         // If a dialog is open, leave inputs alone and don't process hotkeys.
         if(DialogWidget.activeDialogs.length > 0)
             return;
+
+        // This depends on the keyboard layout, so don't check for shift.
+        if(e.key == "?" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.target.closest?.("input, textarea"))
+        {
+            e.preventDefault();
+            new SettingsDialog({ showPage: "shortcuts" });
+            return;
+        }
 
         // Let the screen handle the input.
         screen.handleKeydown(e);

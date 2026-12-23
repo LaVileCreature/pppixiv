@@ -10,6 +10,7 @@ import PointerListener from '/vview/actors/pointer-listener.js';
 import { helpers } from '/vview/misc/helpers.js';
 import { importAllData, exportAllData } from '/vview/misc/data-export.js';
 import WhatsNew from '/vview/widgets/whats-new.js';
+import Shortcuts from '/vview/widgets/shortcuts.js';
 import { ConfirmPrompt } from '/vview/widgets/prompts.js';
 import LocalAPI from '/vview/misc/local-api.js';
 
@@ -474,6 +475,8 @@ function createSettingsWidget({ globalOptions })
 
             return widget;
         },
+        shortcuts: () => new Shortcuts({ ...globalOptions }),
+
         whatsNew: async() => {
             let widget = new WhatsNew({
                 ...globalOptions,
@@ -517,6 +520,7 @@ let pageTitles = {
     translation: "Translation",
     translationOverride: "Translation",
     other: "Other",
+    shortcuts: "Shortcuts",
     whatsNew: "What's New",
 };
 
@@ -571,6 +575,8 @@ export class SettingsDialog extends DialogWidget
             this._createPageButton("linkedTabs");
 
         this._createPageButton("other");
+        if(!ppixiv.mobile)
+            this._createPageButton("shortcuts");
         this._createPageButton("whatsNew");
     }
 
@@ -672,7 +678,7 @@ export class SettingsDialog extends DialogWidget
         // Set settings-list if this page is a list of options, like the thumbnail options page.
         // This class enables styling for these lists.  If it's another type of settings page
         // with its own styling, this is disabled.
-        let isSettingsList = settingsPage != "tagMuting" && settingsPage != "userMuting";
+        let isSettingsList = !["tagMuting", "userMuting", "shortcuts"].includes(settingsPage);
         if(isSettingsList)
             pageContainer.classList.add("settings-list");
 
@@ -798,6 +804,10 @@ export class SettingsDialog extends DialogWidget
 
                 if(!ppixiv.native)
                     settingsWidgets.showAiIcon();
+            },
+
+            shortcuts: () => {
+                settingsWidgets.shortcuts();
             },
 
             whatsNew: () => {

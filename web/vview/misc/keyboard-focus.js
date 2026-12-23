@@ -59,10 +59,24 @@ export default class KeyboardFocus
     // are shortcuts.
     static active = false;
 
+    // True if the mouse has moved since then.
+    static _mouseMoved = false;
+
+    // Return the focused element if the user moved to it with the keyboard, and hasn't used the mouse since.
+    static get latestElement()
+    {
+        return this.active && !this._mouseMoved? document.activeElement:null;
+    }
+
     static init()
     {
         window.addEventListener("keydown", (e) => this._onkeydown(e), { capture: true });
         window.addEventListener("pointerdown", () => this.active = false, { capture: true });
+        window.addEventListener("pointermove", (e) => {
+            // Browsers also send this if something else moves under the cursor.
+            if(e.movementX || e.movementY)
+                this._mouseMoved = true;
+        }, { capture: true, passive: true });
         window.addEventListener("focusin", (e) => refreshLabel(e.target), { capture: true });
     }
 
@@ -71,6 +85,7 @@ export default class KeyboardFocus
         if(e.key == "Tab")
         {
             this.active = true;
+            this._mouseMoved = false;
             return;
         }
 

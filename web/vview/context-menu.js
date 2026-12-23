@@ -25,6 +25,7 @@ import Actions from '/vview/misc/actions.js';
 import { getUrlForMediaId } from '/vview/misc/media-ids.js'
 import LocalAPI from '/vview/misc/local-api.js';
 import { GetMediaInfo } from '/vview/widgets/illust-widgets.js';
+import KeyboardFocus from '/vview/misc/keyboard-focus.js';
 import { helpers, ClassFlags, KeyListener, OpenWidgets } from '/vview/misc/helpers.js';
 
 export default class ContextMenu extends Widget
@@ -884,9 +885,11 @@ export default class ContextMenu extends Widget
         // open.  If the cursor is over a search thumbnail, use its media ID if any, to allow hovering
         // over a thumbnail and using bookmark, etc. hotkeys.  This isn't needed when ctrl_opens_popup
         // is open since we'll already have _effectiveMediaId.
+        //
+        // If the user is moving through thumbnails with the keyboard, use the focused one instead.
         if(mediaId == null)
         {
-            let node = this._getHoveredElement();
+            let node = KeyboardFocus.latestElement ?? this._getHoveredElement();
             mediaId = ppixiv.app.getMediaIdAtElement(node).mediaId;
         }
 

@@ -481,19 +481,23 @@ export class helpers
         return e.isComposing || e.keyCode == 229;
     }
 
+    // Return true if our hotkeys use ctrl, or false if they use meta.
+    static get hotkeysUseCtrl()
+    {
+        let modifier = ppixiv.settings.get("hotkey_modifier");
+        if(modifier == "auto")
+            return !ppixiv.mac; // On Mac, use Cmd.
+        else if(modifier == "meta")
+            return false;
+
+        console.assert(modifier == "ctrl", `Unknown hotkey modifier ${modifier}`);
+        return true;
+    }
+
     // Return true if ctrl (or meta) is pressed for the given input event.
     static isCtrlPressed(e)
     {
-        let modifier = ppixiv.settings.get("hotkey_modifier");
-        let useCtrl = true;
-        if(modifier == "auto")
-            useCtrl = !ppixiv.mac; // On Mac, use Cmd.
-        else if(modifier == "meta")
-            useCtrl = false;
-        else
-            console.assert(modifier == "ctrl", `Unknown hotkey modifier ${modifier}`);
-
-        return useCtrl? e.ctrlKey:e.metaKey;
+        return helpers.hotkeysUseCtrl? e.ctrlKey:e.metaKey;
     }
 
     // If we're in VVbrowser, return the host object implemented in VVbrowserInterface.cpp.  Otherwise,
