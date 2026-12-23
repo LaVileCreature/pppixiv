@@ -71,10 +71,12 @@ export default class ViewerVideo extends ViewerVideoBase
         this._removeSource();        
         this.source = document.createElement("source");
 
-        // Don't loop in slideshow.
-        this.video.loop = !slideshow;
-        this.video.onended = () => {
-            onnextimage?.(this);
+        // Go to the next image in slideshows.  If there isn't one, repeat this one.
+        this.video.loop = !slideshow || slideshow == "loop";
+        this.video.onended = async() => {
+            let { mediaId } = await onnextimage?.(this) ?? { };
+            if(mediaId == null && !this.shutdownSignal.aborted && this.video.ended)
+                this.play();
         };
 
         this.video.appendChild(this.source);
