@@ -366,7 +366,7 @@ export default class ContextMenu extends Widget
             // menu behavior and probably making it impossible for games to have sane keyboard
             // behavior at all.
             this.shiftWasPressed = e.shiftKey;
-            if(navigator.userAgent.indexOf("Firefox/") == -1 && ppixiv.settings.get("invert-popup-hotkey"))
+            if(helpers.shiftOpensPopupMenu)
                 this.shiftWasPressed = !this.shiftWasPressed;
             if(this.shiftWasPressed)
             {
@@ -990,7 +990,7 @@ export default class ContextMenu extends Widget
 
                 if(mediaInfo.bookmarkData != null)
                 {
-                    ppixiv.message.show("Already bookmarked (Ctrl-Shift-B to remove it)");
+                    ppixiv.message.show(`Already bookmarked (${helpers.hotkeyModifierName}-Shift-B to remove it)`);
                     return;
                 }
 

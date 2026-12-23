@@ -236,8 +236,8 @@ function createSettingsWidget({ globalOptions })
                 ...globalOptions,
                 label: "Bookmark and follow privately",
                 setting: "bookmark_privately_by_default",
-                explanationDisabled: ppixiv.mobile? null: "Pressing Ctrl-B will bookmark publicly",
-                explanationEnabled: ppixiv.mobile? null: "Pressing Ctrl-B will bookmark privately",
+                explanationDisabled: ppixiv.mobile? null: `Pressing ${helpers.hotkeyModifierName}-B will bookmark publicly`,
+                explanationEnabled: ppixiv.mobile? null: `Pressing ${helpers.hotkeyModifierName}-B will bookmark privately`,
             });
         },
 

@@ -67,6 +67,10 @@ export default class Shortcuts extends Widget
 
             for(let [keys, description] of rows)
             {
+                // These are swapped by a setting.
+                if(helpers.shiftOpensPopupMenu && keys.includes("Right-click"))
+                    keys = keys == "Right-click"? "Shift+Right-click":"Right-click";
+
                 let dt = document.createElement("dt");
                 for(let [idx, combination] of keys.split(", ").entries())
                 {
@@ -80,7 +84,7 @@ export default class Shortcuts extends Widget
                             dt.append(" + ");
 
                         let kbd = document.createElement("kbd");
-                        kbd.textContent = key == "Ctrl" && !helpers.hotkeysUseCtrl? "Cmd":key;
+                        kbd.textContent = key == "Ctrl"? helpers.hotkeyModifierName:key;
                         dt.append(kbd);
                     }
                 }

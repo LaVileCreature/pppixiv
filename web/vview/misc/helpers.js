@@ -495,6 +495,16 @@ export class helpers
         return true;
     }
 
+    // The name of the key used by our hotkeys.
+    static get hotkeyModifierName() { return helpers.hotkeysUseCtrl? "Ctrl":"Cmd"; }
+
+    // If true, shift-right-click opens our menu, and right-click opens the browser's.  This isn't supported in
+    // Firefox, which always shows its own menu if shift is pressed.
+    static get shiftOpensPopupMenu()
+    {
+        return navigator.userAgent.indexOf("Firefox/") == -1 && ppixiv.settings.get("invert-popup-hotkey");
+    }
+
     // Return true if ctrl (or meta) is pressed for the given input event.
     static isCtrlPressed(e)
     {
