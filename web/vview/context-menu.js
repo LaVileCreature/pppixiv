@@ -1202,7 +1202,7 @@ export default class ContextMenu extends Widget
         e.preventDefault();
         e.stopImmediatePropagation();
 
-        if(!this.hideTemporarily && !this._keptOpen)
+        if(this.visible && !this.hideTemporarily && !this._keptOpen && !this.toggleMode)
         {
             // Hide the popup menu.  It remains open, so hide() will still be called when
             // the right mouse button is released and the overall flow remains unchanged, but
