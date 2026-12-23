@@ -176,6 +176,10 @@ export default class ImageEditor extends IllustWidget
 
         // Hotkeys:
         window.addEventListener("keydown", (e) => {
+            // Don't do this if we're hidden, or if the user is typing somewhere else.
+            if(!this.visible || e.target.closest?.("input:not([type=range]), textarea, [contenteditable]"))
+                return;
+
             if(e.code == "KeyS" && helpers.isCtrlPressed(e))
             {
                 e.stopPropagation();

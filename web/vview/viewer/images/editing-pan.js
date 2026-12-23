@@ -126,6 +126,13 @@ export default class PanEditor extends Widget
         this._editorOverlay.addEventListener("dblclick", this.ondblclick, { signal: this.shutdownSignal });
     }
 
+    ondblclick = (e) =>
+    {
+        // Block double-clicks to stop ScreenIllust from toggling fullscreen.
+        e.preventDefault();
+        e.stopPropagation();
+    }
+
     // Return 0 if we're editing the start point, or 1 if we're editing the end point.
     get editingIndex()
     {

@@ -75,21 +75,20 @@ export default class CropEditor extends Widget
             return;
         }
 
-        let clickedHandle = null;
-        if(this._currentCrop == null)
-        {
-            let {x,y} = this.clientToContainerPos({ x: e.clientX, y: e.clientY });
-            this._currentCrop = new FixedDOMRect(x, y, x, y);
-            clickedHandle = "bottomright";
-        }
-        else
-            clickedHandle = e.target.dataset.crop;
+        // If there's no crop yet, create one and drag its corner.
+        let clickedHandle = this._currentCrop == null? "bottomright":e.target.dataset.crop;
         if(clickedHandle == null)
             return;
 
         e.preventDefault();
         e.stopPropagation();
         this.parent.saveUndo();
+
+        if(this._currentCrop == null)
+        {
+            let {x,y} = this.clientToContainerPos({ x: e.clientX, y: e.clientY });
+            this._currentCrop = new FixedDOMRect(x, y, x, y);
+        }
 
         // Which dimensions each handle moves:
         let dragParts = {
