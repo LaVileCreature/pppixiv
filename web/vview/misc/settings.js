@@ -178,7 +178,7 @@ export default class Settings extends EventTarget
             defaultValue = this.defaults[key];
 
         // If this is a sticky setting and we've already read it, use our loaded value.
-        if(this.stickySettings[key])
+        if(this.stickySettings[key] != null)
             return this.stickySettings[key];
 
         let result = this._getFromStorage(key, defaultValue);
