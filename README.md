@@ -11,7 +11,9 @@ It's a fork of [ppixiv](https://github.com/ppixiv/ppixiv), with many more featur
 1. Install a userscript manager, such as [Violentmonkey](https://violentmonkey.github.io/) or
    [Tampermonkey](https://www.tampermonkey.net/).
 2. **[Install pppixiv](https://github.com/LaVileCreature/pppixiv/releases/latest/download/pppixiv.user.js)**, and
-   confirm in the script manager.
+   confirm in the script manager. It's also on
+   [Sleazy Fork](https://sleazyfork.org/scripts/612626-pppixiv), Greasy Fork's site for scripts that must be marked
+   as adult content.
 3. Open or reload [Pixiv](https://www.pixiv.net).
 
 The script manager updates it by itself when there's a new version.
@@ -20,8 +22,8 @@ The script manager updates it by itself when there's a new version.
   extension's details and turn on **Allow User Scripts**.
 - **If you use the original ppixiv,** disable it first, since only one of them can run at a time. Your settings and
   saved searches are kept.
-- It's only been tested with Violentmonkey in Chrome. The original also supports Firefox, Safari and phones, but
-  this version hasn't been tested there.
+- It's been tested with Violentmonkey in Chrome, and with Violentmonkey and Tampermonkey in Firefox. The original also
+  supports Safari and phones, but this version hasn't been tested there.
 
 Click the Pixiv icon on any page to go back to Pixiv's own interface, and the Pp icon in the corner to return.
 
