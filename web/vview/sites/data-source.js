@@ -13,7 +13,12 @@ export default class DataSource extends EventTarget
         super();
 
         this.url = new URL(url);
-        this. _resetLoadedPages();
+
+        // If this data source supports sorting by popularity, it sets this to a PopularityPages when it's
+        // first used.
+        this._popularityPages = null;
+
+        this._resetLoadedPages();
     };
 
     _resetLoadedPages()
@@ -72,16 +77,27 @@ export default class DataSource extends EventTarget
     startup() 
     {
         this.active = true;
+
+        // If we were sorting by popularity, continue where we stopped.
+        this._popularityPages?.start();
     }
 
     shutdown()
     {
         this.active = false;
+        this.interruptLoading();
     }
 
-    // This is called if the user navigates while we're still loading.  Data sources that can take a long
-    // time to load can override this to stop early.
-    interruptLoading() { }
+    // This is called if the user navigates while we're still loading, to stop anything that can take a long
+    // time.  It continues when the data source is used again.
+    interruptLoading()
+    {
+        this._popularityPages?.interrupt();
+    }
+
+    // Return true if the user is sorting this by popularity, for data sources that support it.  This is in the
+    // hash, so it's not sent to Pixiv.
+    get _sortByPopularity() { return this.args.hash.get("order") == "popular"; }
 
     // This is called if the user refreshes the search.  Data sources that remember responses from the
     // server should forget them.
@@ -748,6 +764,9 @@ export default class DataSource extends EventTarget
     // By default, show how many bookmarks a work has if we already know.
     getThumbnailLabel(mediaId)
     {
+        if(this._popularityPages != null)
+            return this._popularityPages.getThumbnailLabel(mediaId);
+
         // Only show this on the first page if a post is expanded.
         let { type, id: illustId, page } = helpers.mediaId.parse(mediaId);
         if(type != "illust" || page != 0)

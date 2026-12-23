@@ -289,6 +289,13 @@ test("an empty page in the middle of a tier is retried", async() => {
     assert(site.requests.filter((request) => request.startsWith("1000/")).length <= 6);
 });
 
+test("lists can have any number of empty pages if we know where they end", async() => {
+    // Deleted works are left out, so there can be nothing left on several pages in a row.
+    let site = makeSite({ plain: range(1, 600, () => 1) }, { useTiers: false, loadWholeSearch: true, config: { maxEmptyPages: Infinity } });
+    site.beforeFetch = async({ page }) => page >= 3 && page <= 6? { works: [], lastPage: 10 }:null;
+    assert.equal((await readAll(site)).length, 360);
+});
+
 test("minimum bookmarks", async() => {
     let site = makeSite({
         1000: [[1, 1500]],

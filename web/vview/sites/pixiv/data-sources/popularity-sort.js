@@ -47,6 +47,9 @@ export const popularitySortDefaults = Object.freeze({
     // most works are hidden, and we don't want to load the whole search looking for something.
     maxHiddenPages: 20,
 
+    // Stop searching after this many empty search pages in a row.
+    maxEmptyPages: 2,
+
     // Report results once this many works are counted or a search page is finished, then at most
     // once per updateInterval.
     firstUpdateItems: 12,
@@ -460,7 +463,7 @@ export default class PopularitySort
         if(result.works.length == 0)
         {
             // Skip a single empty page.  If there are more, assume this is the end.
-            if(++emptyPages == 2)
+            if(++emptyPages == this._config.maxEmptyPages)
                 lastPage = page;
         }
         else

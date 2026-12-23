@@ -108,11 +108,15 @@ export default class PopularityPages
         // getKnownWorks, but works are in the format in popularity-index.js.
         getIndexedWorks=null,
 
+        // What to call works that aren't from a tier in progress messages.
+        searchLabel="recent works",
+
         // Other options for PopularitySort.
         ...sortOptions
     })
     {
         this._dataSource = dataSource;
+        this._searchLabel = searchLabel;
         this._abort = new AbortController();
         this._rank = getRank(dataSource);
 
@@ -489,7 +493,7 @@ export default class PopularityPages
         }
         else if(type == "searching")
         {
-            this._searching = tier? `${tier.toLocaleString()}+ bookmarks`:"recent works";
+            this._searching = tier? `${tier.toLocaleString()}+ bookmarks`:this._searchLabel;
             this._showProgress(`Searching ${this._searching}...`);
         }
         else if(type == "counting")

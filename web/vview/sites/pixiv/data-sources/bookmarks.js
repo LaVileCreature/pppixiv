@@ -11,6 +11,7 @@
 // For some reason, Pixiv only allows viewing either public or private bookmarks,
 // and has no way to just view all bookmarks.
 import DataSource, { createHideBookmarkedButton, TagDropdownWidget } from '/vview/sites/data-source.js';
+import PopularityPages, { setupRankDropdown } from '/vview/sites/pixiv/data-sources/popularity-pages.js';
 import Widget from '/vview/widgets/widget.js';
 import { DropdownMenuOpener } from '/vview/widgets/dropdown.js';
 import { helpers } from '/vview/misc/helpers.js';
@@ -48,13 +49,63 @@ export class DataSource_BookmarksBase extends DataSource
             this.callUpdateListeners();
         }).catch((e) => console.error("Couldn't load user info:", e));
 
+        if(this._sortByPopularity)
+        {
+            this._popularityPages ??= this._createPopularityPages();
+            return await this._popularityPages.loadPage(page);
+        }
+
         return await this.continueLoadingPageInternal(page);
     };
 
     get supportsStartPage()
     {
-        // Disable start pages when we're shuffling pages anyway.
-        return !this.shuffle;
+        // Disable start pages when we're shuffling pages anyway.  The popularity sort's pages don't match up
+        // with Pixiv's pages.
+        return !this.shuffle && !this._sortByPopularity;
+    }
+
+    // Create our own popularity sort for these bookmarks.  This looks at all of them.  See popularity-sort.js.
+    _createPopularityPages()
+    {
+        // Pixiv returns public and private bookmarks separately.  For each one, store the number of bookmarks
+        // once we know it.
+        let privacyTypes = [...this.viewingPublic? ["show"]:[], ...this.viewingPrivate? ["hide"]:[]];
+        let totals = new Map();
+        let fetchPage = async({ page }) =>
+        {
+            let results = await Promise.all(privacyTypes.map(async(rest) => {
+                // Stop if we're past the end of this type.
+                if(totals.has(rest) && (page-1) * this.estimatedItemsPerPage >= totals.get(rest))
+                    return [];
+
+                let { works, total } = await this.requestBookmarks(page, rest);
+                totals.set(rest, total);
+                return works;
+            }));
+
+            let works = results.flat();
+            await ppixiv.mediaCache.addMediaInfosPartial(works, "normal");
+            this.totalBookmarks = [...totals.values()].reduce((total, count) => total + count, 0);
+            this.callUpdateListeners();
+
+            return {
+                mediaIds: works.map(({ id }) => helpers.mediaId.fromIllustId(id)),
+                lastPage: Math.ceil(Math.max(...totals.values()) / this.estimatedItemsPerPage),
+            };
+        };
+
+        return new PopularityPages({
+            dataSource: this,
+            mode: "hybrid",
+            useTiers: false,
+            loadWholeSearch: true,
+            searchLabel: "bookmarks",
+            fetchPage,
+
+            // Pages can be empty if everything on them was deleted.
+            config: { maxEmptyPages: Infinity },
+        });
     }
 
     get displayingTag()
@@ -513,7 +564,8 @@ class UI extends Widget
                 </div>
 
                 <div class=box-button-row>
-                    ${ helpers.createBoxLink({label: "Sort",    classes: ["sort-button", "premium-only"] }) }
+                    ${ helpers.createBoxLink({label: "Sort",    classes: ["sort-button"] }) }
+                    ${ helpers.createBoxLink({label: "Rank by", classes: ["rank-button"] }) }
                 </div>
                 
                 ${ helpers.createBoxLink({ popup: "Shuffle", icon: "shuffle",   dataType: "order-shuffle" }) }
@@ -528,11 +580,20 @@ class UI extends Widget
 
         dataSource.setupDropdown(this.querySelector(".sort-button"), [{
             createOptions: { label: "Newest",              dataset: { default: true } },
-            setupOptions: { fields: {order: null}, defaults: {order: "desc"} }
+            setupOptions: { fields: {order: null, "#order": null, "#rank": null}, defaults: {order: "desc"} }
         }, {
-            createOptions: { label: "Oldest" },
-            setupOptions: { fields: {order: "asc"} }
+            createOptions: { label: "Oldest",              classes: ["premium-only"] },
+            setupOptions: { fields: {order: "asc", "#order": null, "#rank": null} }
+        }, {
+            // This is our own sort.  See popularity-sort.js.
+            createOptions: { label: "Popular", popup: "Sort by bookmarks" },
+            setupOptions: { fields: {order: null, "#order": "popular", "#shuffle": null} }
         }]);
+
+        // Choose how works are ordered by our popularity sort.
+        let rankButton = this.querySelector(".rank-button");
+        rankButton.hidden = !dataSource._sortByPopularity;
+        setupRankDropdown(dataSource, rankButton);
 
         // Refresh the displayed label in case we didn't have it when we created the widget.
         this.dataSource.addEventListener("updated", () => this.tagDropdown.setButtonPopupHighlight(), this._signal);
@@ -555,7 +616,8 @@ class UI extends Widget
         let args = new helpers.args(this.dataSource.url);
         let showAll = args.hash.get("show-all") != "0";
         let setPublic = showAll? { rest: null, "#show-all": 0 }:{};
-        this.dataSource.setItem(this.root, {type: "order-shuffle", fields: {"#shuffle": 1, ...setPublic}, toggle: true, defaults: {"#shuffle": null, "#show-all": 1}});
+        let clearPopularitySort = {"#order": null, "#rank": null};
+        this.dataSource.setItem(this.root, {type: "order-shuffle", fields: {"#shuffle": 1, ...setPublic, ...clearPopularitySort}, toggle: true, defaults: {"#shuffle": null, "#show-all": 1}});
 
         class BookmarkTagsDropdown extends TagDropdownWidget
         {

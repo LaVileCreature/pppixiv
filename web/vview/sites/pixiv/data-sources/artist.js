@@ -37,40 +37,10 @@ export default class DataSources_Artist extends DataSource
 
         url = url.toString();
         super({url, ...args});
-
-        // This is created when it's first used.  See _createPopularityPages.
-        this._popularityPages = null;
     }
 
     // The popularity sort's pages don't match up with Pixiv's pages.
     get supportsStartPage() { return !this._sortByPopularity; }
-
-    // Return true if we're sorting by bookmarks.  This is in the hash, so it's not sent to Pixiv.
-    get _sortByPopularity() { return this.args.hash.get("order") == "popular"; }
-
-    startup()
-    {
-        super.startup();
-
-        // If we were sorting by popularity, continue where we stopped.
-        this._popularityPages?.start();
-    }
-
-    shutdown()
-    {
-        super.shutdown();
-        this.interruptLoading();
-    }
-
-    interruptLoading()
-    {
-        this._popularityPages?.interrupt();
-    }
-
-    getThumbnailLabel(mediaId)
-    {
-        return this._popularityPages? this._popularityPages.getThumbnailLabel(mediaId):super.getThumbnailLabel(mediaId);
-    }
 
     get viewingUserId()
     {

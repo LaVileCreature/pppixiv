@@ -1,4 +1,5 @@
 import DataSource, { createHideBookmarkedButton, TagDropdownWidget } from '/vview/sites/data-source.js';
+import PopularityPages, { setupRankDropdown } from '/vview/sites/pixiv/data-sources/popularity-pages.js';
 import Widget from '/vview/widgets/widget.js';
 import { DropdownMenuOpener } from '/vview/widgets/dropdown.js';
 import { helpers } from '/vview/misc/helpers.js';
@@ -18,9 +19,31 @@ export default class DataSource_NewPostsByFollowing extends DataSource
         this.bookmarkTags = [];
     }
 
-    get supportsStartPage() { return true; }
+    // The popularity sort's pages don't match up with Pixiv's pages.
+    get supportsStartPage() { return !this._sortByPopularity; }
 
     async loadPageInternal(page)
+    {
+        if(this._sortByPopularity)
+        {
+            // There's no end to this list, so only sort recent works.
+            this._popularityPages ??= new PopularityPages({
+                dataSource: this,
+                mode: "crawl",
+                fetchPage: async({ page }) => {
+                    let { mediaIds, isLastPage } = await this._requestPage(page);
+                    return { mediaIds, lastPage: isLastPage? page:page+1 };
+                },
+            });
+            return await this._popularityPages.loadPage(page);
+        }
+
+        let { mediaIds } = await this._requestPage(page);
+        return { mediaIds };
+    }
+
+    // Load a page of the newest works.
+    async _requestPage(page)
     {
         let currentTag = this.url.searchParams.get("tag") || "";
         let r18 = this.url.pathname == "/bookmark_new_illust_r18.php";
@@ -40,9 +63,10 @@ export default class DataSource_NewPostsByFollowing extends DataSource
         this.bookmarkTags.sort((lhs, rhs) => lhs.toLowerCase().localeCompare(rhs.toLowerCase()));
         this.callUpdateListeners();
 
-        // Mark works that were posted since the last visit.
+        // Mark works that were posted since the last visit.  If we're sorting by popularity, new works can be
+        // anywhere in the list, so the user might not see them.
         await this.updateNewWorks(`following/${r18? "r18":"all"}/${currentTag}`,
-            data.thumbnails.illust.map(({ id }) => id), { page });
+            data.thumbnails.illust.map(({ id }) => id), { page, filtered: this._sortByPopularity });
 
         // Populate thumbnail data with this data.
         await ppixiv.mediaCache.addMediaInfosPartial(data.thumbnails.illust, "normal");
@@ -51,7 +75,7 @@ export default class DataSource_NewPostsByFollowing extends DataSource
         for(let illust of data.thumbnails.illust)
             mediaIds.push(helpers.mediaId.fromIllustId(illust.id));
 
-        return { mediaIds };
+        return { mediaIds, isLastPage: data.page.isLastPage ?? mediaIds.length == 0 };
     }
 };
 
@@ -62,6 +86,8 @@ class UI extends Widget
         super({ ...options, template: `
             <div>
                 <div class=box-button-row>
+                    ${ helpers.createBoxLink({label: "Sort",        classes: ["sort-button"] }) }
+                    ${ helpers.createBoxLink({label: "Rank by",     classes: ["rank-button"] }) }
                     ${ helpers.createBoxLink({label: "R18 only",    popup: "Show only R18 works", dataType: "bookmarks-new-illust-ages-r18", classes: ["r18"] }) }
                     ${ helpers.createBoxLink({label: "All tags",    popup: "Follow tags", icon: "ppixiv:tag", classes: ["follow-tag-button", "premium-only"] }) }
                     ${ createHideBookmarkedButton() }
@@ -70,6 +96,20 @@ class UI extends Widget
         `});
 
         this.dataSource = dataSource;
+
+        dataSource.setupDropdown(this.querySelector(".sort-button"), [{
+            createOptions: { label: "Newest", dataset: { default: true } },
+            setupOptions: { fields: {"#order": null, "#rank": null} }
+        }, {
+            // This is our own sort.  See popularity-sort.js.
+            createOptions: { label: "Popular recent", popup: "The most bookmarked of the newest works" },
+            setupOptions: { fields: {"#order": "popular"} }
+        }]);
+
+        // Choose how works are ordered by our popularity sort.
+        let rankButton = this.querySelector(".rank-button");
+        rankButton.hidden = !dataSource._sortByPopularity;
+        setupRankDropdown(dataSource, rankButton);
 
         class FollowTagDropdown extends TagDropdownWidget
         {

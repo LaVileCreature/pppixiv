@@ -63,9 +63,6 @@ export default class DataSource_Search extends DataSource
             SavedSearchTags.add(tag);
 
         this.cacheSearchTitle();
-
-        // This is created when it's first used.  See _createPopularityPages.
-        this._popularityPages = null;
     }
 
     // The start page is Pixiv's page number.  Our popularity sort's pages don't match up with it.
@@ -110,22 +107,12 @@ export default class DataSource_Search extends DataSource
 
         // Refresh our title when translations are toggled.
         ppixiv.settings.addEventListener("disable-translations", this.cacheSearchTitle);
-
-        // If we were sorting by popularity, continue where we stopped.
-        this._popularityPages?.start();
     }
 
     shutdown()
     {
         super.shutdown();
         ppixiv.settings.removeEventListener("disable-translations", this.cacheSearchTitle);
-        this.interruptLoading();
-    }
-
-    // Stop any popularity sort that's in progress.  It continues when the search is shown again.
-    interruptLoading()
-    {
-        this._popularityPages?.interrupt();
     }
 
     clearCachedRequests()
@@ -368,12 +355,6 @@ export default class DataSource_Search extends DataSource
         }
 
         return await ppixiv.mediaCache.addMediaInfosPartial(illusts, "normal");
-    }
-
-    // Show bookmark counts on thumbnails when we're sorting by them.
-    getThumbnailLabel(mediaId)
-    {
-        return this._popularityPages? this._popularityPages.getThumbnailLabel(mediaId):super.getThumbnailLabel(mediaId);
     }
 
     get pageTitle()
