@@ -577,14 +577,14 @@ export class helpers
     }
 
     // Given a list of tags, return the URL to use to search for them.  This differs
-    // depending on the current page.
-    static getArgsForTagSearch(tags, url)
+    // depending on the current page.  sort is how to sort new searches.
+    static getArgsForTagSearch(tags, url, { sort=ppixiv.settings.get("new_search_sort") }={})
     {
         url = helpers.pixiv.getUrlWithoutLanguage(url);
 
         url = getTagSearchUrl(tags, url, {
             isSearch: helpers.pixiv.getPageTypeFromUrl(url) == "search",
-            sort: ppixiv.settings.get("new_search_sort"),
+            sort,
         });
 
         // Don't include things like the current page in the URL.

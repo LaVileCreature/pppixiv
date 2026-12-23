@@ -1017,15 +1017,12 @@ class TagSearchDropdownWidget extends widget
             tagContainer.appendChild(span);
         }
 
-        entry.href = helpers.getArgsForTagSearch(targetTags, ppixiv.plocation);
         if(entry.classList.contains("saved"))
         {
-            // Saved searches with filters always use them.  Others, like ones from before filters were saved,
-            // keep the filters of the current search.
+            entry.href = this._getSavedSearchUrl(targetTags);
             let filters = SavedSearchTags.getFilters(targetTags);
             if(filters != null)
             {
-                entry.href = getSavedSearchUrl(targetTags, filters);
                 let filtersNode = entry.querySelector(".filters");
                 filtersNode.textContent = describeFilters(filters).join(" · ");
                 filtersNode.hidden = false;
@@ -1033,6 +1030,8 @@ class TagSearchDropdownWidget extends widget
             }
             this._refreshNewCount(entry);
         }
+        else
+            entry.href = helpers.getArgsForTagSearch(targetTags, ppixiv.plocation);
         return entry;
     }
 
@@ -1303,11 +1302,22 @@ class TagSearchDropdownWidget extends widget
         }
     }
 
-    // If tags is a saved search with filters that was selected with the arrow keys, return its URL.
+    // If tags is a saved search that was selected with the arrow keys, return its URL.
     getChosenSearchUrl(tags)
     {
+        if(this._chosenSearch?.trim() != tags || SavedSearchTags.groupNameForTag(tags) == null)
+            return null;
+        return this._getSavedSearchUrl(tags);
+    }
+
+    // Saved searches with filters always use them.  Others, like ones from before filters were saved, keep the
+    // sort and filters of the current search.  They aren't new searches, so don't use the default sort for those.
+    _getSavedSearchUrl(tags)
+    {
         let filters = SavedSearchTags.getFilters(tags);
-        return filters != null && this._chosenSearch?.trim() == tags? getSavedSearchUrl(tags, filters):null;
+        if(filters != null)
+            return getSavedSearchUrl(tags, filters);
+        return helpers.getArgsForTagSearch(tags, ppixiv.plocation, { sort: "newest" });
     }
 
     getSelection()
