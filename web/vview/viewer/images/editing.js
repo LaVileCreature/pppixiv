@@ -106,7 +106,7 @@ export default class ImageEditor extends IllustWidget
             if(!this._handlesHotkey(e))
                 return;
 
-            if(e.code == "KeyC" && helpers.isCtrlPressed(e))
+            if(helpers.keys.getLetter(e) == "C" && helpers.isCtrlPressed(e))
             {
                 // It's tricky to figure out if there's something the user might be trying to copy.
                 // See if there's a text selection.  This requires that anything that might have
@@ -123,7 +123,7 @@ export default class ImageEditor extends IllustWidget
                 e.stopPropagation();
                 this.copy();
             }
-            else if(e.code == "KeyV" && helpers.isCtrlPressed(e))
+            else if(helpers.keys.getLetter(e) == "V" && helpers.isCtrlPressed(e))
             {
                 e.preventDefault();
                 e.stopPropagation();
@@ -179,21 +179,21 @@ export default class ImageEditor extends IllustWidget
             if(!this._handlesHotkey(e))
                 return;
 
-            if(e.code == "KeyS" && helpers.isCtrlPressed(e))
+            if(helpers.keys.getLetter(e) == "S" && helpers.isCtrlPressed(e))
             {
                 e.stopPropagation();
                 e.preventDefault();
                 this.save();
             }
 
-            if(e.code == "KeyZ" && helpers.isCtrlPressed(e))
+            if(helpers.keys.getLetter(e) == "Z" && helpers.isCtrlPressed(e))
             {
                 e.stopPropagation();
                 e.preventDefault();
                 this.undo();
             }
 
-            if(e.code == "KeyY" && helpers.isCtrlPressed(e))
+            if(helpers.keys.getLetter(e) == "Y" && helpers.isCtrlPressed(e))
             {
                 e.stopPropagation();
                 e.preventDefault();

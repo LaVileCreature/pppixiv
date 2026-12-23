@@ -285,9 +285,11 @@ export default class ViewerUgoira extends ViewerVideoBase
             this.pause();
             this.player.setCurrentFrame(this.player.getFrameCount() - 1);
             return;
+        }
 
-        case "KeyQ":
-        case "KeyW":
+        let letter = helpers.keys.getLetter(e);
+        if(letter == "Q" || letter == "W")
+        {
             e.stopPropagation();
             e.preventDefault();
             if(!this.player)
@@ -295,10 +297,9 @@ export default class ViewerUgoira extends ViewerVideoBase
 
             this.pause();
             let currentFrame = this.player.getCurrentFrame();
-            let next = e.code == "KeyW";
+            let next = letter == "W";
             let newFrame = currentFrame + (next?+1:-1);
             this.player.setCurrentFrame(newFrame);
-            return;
         }
     }
 

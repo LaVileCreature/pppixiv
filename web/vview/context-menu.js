@@ -942,7 +942,7 @@ export default class ContextMenu extends Widget
         if(!helpers.isCtrlPressed(e))
             return;
 
-        if(e.key.toUpperCase() == "V")
+        if(helpers.keys.getLetter(e) == "V")
         {
             if(mediaId == null)
                 return;
@@ -952,7 +952,7 @@ export default class ContextMenu extends Widget
             return true;
         }
 
-        if(e.key.toUpperCase() == "B")
+        if(helpers.keys.getLetter(e) == "B")
         {
             (async() => {
                 if(mediaId == null)
@@ -1002,7 +1002,7 @@ export default class ContextMenu extends Widget
             return true;
         }
 
-        if(e.key.toUpperCase() == "P")
+        if(helpers.keys.getLetter(e) == "P")
         {
             let enable = !ppixiv.settings.get("auto_pan", false);
             ppixiv.settings.set("auto_pan", enable);
@@ -1011,7 +1011,7 @@ export default class ContextMenu extends Widget
             return true;
         }
 
-        if(e.key.toUpperCase() == "S")
+        if(helpers.keys.getLetter(e) == "S")
         {
             // Go async to get media info if it's not already available.
             (async() => {
@@ -1053,7 +1053,7 @@ export default class ContextMenu extends Widget
         if(!helpers.isCtrlPressed(e))
             return;
 
-        if(e.key.toUpperCase() == "F")
+        if(helpers.keys.getLetter(e) == "F")
         {
             // If there's nobody to follow, let the browser open its search instead.
             if(userId == null)

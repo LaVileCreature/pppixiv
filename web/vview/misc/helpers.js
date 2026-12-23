@@ -2,6 +2,7 @@ import * as math from '/vview/util/math.js';
 import * as strings from '/vview/util/strings.js';
 import * as html from '/vview/util/html.js';
 import * as other from '/vview/util/other.js';
+import * as keys from '/vview/util/keys.js';
 import Args from '/vview/util/args.js';
 import * as mediaId from '/vview/util/media-id.js';
 import * as pixiv from '/vview/util/pixiv.js';
@@ -813,12 +814,8 @@ export class helpers
     {
         if(!helpers.isCtrlPressed(e))
             return null;
-        
-        if(e.code == "NumpadAdd" || e.code == "Equal") /* = */
-            return +1;
-        if(e.code == "NumpadSubtract" || e.code == "Minus") /* - */ 
-            return -1;
-        return null;
+
+        return keys.getZoomDirection(e);
     }
 }
 
@@ -1430,6 +1427,7 @@ helpers.math = math;
 helpers.strings = strings;
 helpers.html = html;
 helpers.other = other;
+helpers.keys = keys;
 helpers.args = Args;
 helpers.mediaId = mediaId;
 helpers.pixiv = pixiv;

@@ -208,11 +208,14 @@ export default class ViewerVideo extends ViewerVideoBase
             return;
         }
 
+        if(helpers.keys.getLetter(e) == "M")
+        {
+            this.toggleMute();
+            return;
+        }
+
         switch(e.code)
         {
-        case "KeyM":
-            this.toggleMute();
-            break;
         case "Space":
             e.stopPropagation();
             e.preventDefault();
