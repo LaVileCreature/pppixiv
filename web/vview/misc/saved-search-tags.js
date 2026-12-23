@@ -16,6 +16,9 @@
 //
 // Putting recent tags first allows the older simple tag list format to have the same
 // meaning, so no migrations are needed.
+//
+// Saved tags can also have filters.  These are stored separately in "saved-search-filters",
+// as a map from tags to filters.  See saved-search-filters.js.
 
 export default class SavedSearchTags
 {
@@ -81,6 +84,48 @@ export default class SavedSearchTags
         window.dispatchEvent(new Event("recent-tag-searches-changed"));
     }
 
+    // Return the filters for a saved search, or null if it doesn't have any.
+    static getFilters(tag)
+    {
+        if(this.groupNameForTag(tag) == null)
+            return null;
+
+        let allFilters = ppixiv.settings.get("saved-search-filters") ?? {};
+        return Object.hasOwn(allFilters, tag)? allFilters[tag]:null;
+    }
+
+    // Set the filters for a saved search.  If filters is null, remove them.
+    static setFilters(tag, filters)
+    {
+        this._storeFilters(tag, filters);
+        window.dispatchEvent(new Event("recent-tag-searches-changed"));
+    }
+
+    static _storeFilters(tag, filters)
+    {
+        // Remove filters for searches that aren't saved anymore.
+        let allFilters = Object.entries(ppixiv.settings.get("saved-search-filters") ?? {}).
+            filter(([savedTag]) => savedTag != tag && this.groupNameForTag(savedTag) != null);
+        if(filters != null)
+            allFilters.push([tag, filters]);
+        ppixiv.settings.set("saved-search-filters", Object.fromEntries(allFilters));
+    }
+
+    // Return the group that new saved searches are added to.
+    static getDefaultGroup()
+    {
+        // If there are no groups, this is the first saved search, so create "Saved tags" by default.
+        let groups = [...this.getAllGroups().keys()].filter((group) => group != null);
+        if(groups.length == 0)
+            return "Saved tags";
+
+        // Use the bottommost uncollapsed group.  This is the group which is closest to recents, where
+        // the user should be able to see where the search went.  If all of them are collapsed, use the
+        // last one.
+        let collapsedGroups = this.getCollapsedTagGroups();
+        return groups.findLast((group) => !collapsedGroups.has(group)) ?? groups.at(-1);
+    }
+
     // Return all individual tags that the user has in recents and saved searches.
     static getAllUsedTags()
     {
@@ -98,8 +143,9 @@ export default class SavedSearchTags
     // Add tag to the recent search list, or move it to the front.  If group is set, add
     // a saved search in the given group.  If group is null, add to the recent list.
     //
-    // If tag is null, just create group if it doesn't exist.
-    static add(tag, { group=null, addToEnd=true }={})
+    // If tag is null, just create group if it doesn't exist.  filters are the filters for
+    // a saved search, if any.
+    static add(tag, { group=null, addToEnd=true, filters=null }={})
     {
         if(tag == null && group == null)
             throw new Error("tag and group can't both be null");
@@ -152,6 +198,8 @@ export default class SavedSearchTags
         }
 
         ppixiv.settings.set("recent-tag-searches", recentTags);
+        if(tag != null && group != null)
+            this._storeFilters(tag, filters);
 
         window.dispatchEvent(new Event("recent-tag-searches-changed"));
     }
@@ -174,8 +222,10 @@ export default class SavedSearchTags
         if(idx == -1)
             return;
 
+        let filters = this.getFilters(oldTags);
         data[idx] = newTags;
         ppixiv.settings.set("recent-tag-searches", data);
+        this._storeFilters(newTags, filters);
         window.dispatchEvent(new Event("recent-tag-searches-changed"));
         ppixiv.message.show(`Saved tag updated`);
     }

@@ -34,9 +34,11 @@ import SavedSearchTags from '/vview/misc/saved-search-tags.js';
 import { TagSearchBoxWidget } from '/vview/widgets/tag-search-dropdown.js';
 import { DropdownMenuOpener } from '/vview/widgets/dropdown.js';
 import { MinBookmarksInput, DateRangeInput } from '/vview/widgets/custom-filters.js';
-import { getSearchRequest, getSearchResults, getSearchUrlWithoutFilters, searchHasFilters } from '/vview/sites/pixiv/search-request.js';
+import {
+    getNewWorksKeys, getSearchRequest, getSearchResults, getSearchUrlWithoutFilters, searchHasFilters, showsNewestWorks,
+} from '/vview/sites/pixiv/search-request.js';
+import { getSearchFilters, getTimePeriods, isSameFilters } from '/vview/misc/saved-search-filters.js';
 import { hasExcludedTags } from '/vview/misc/search-tags.js';
-import { getSearchKey } from '/vview/misc/new-works.js';
 import RequestCache from '/vview/misc/request-cache.js';
 import PopularityPages, { setupRankDropdown } from '/vview/sites/pixiv/data-sources/popularity-pages.js';
 import { getTierSearch, getTiersUnsupportedReason, hasExactTags } from '/vview/sites/pixiv/data-sources/popularity-sort.js';
@@ -183,8 +185,9 @@ export default class DataSource_Search extends DataSource
         // sense if they're sorted by date.
         if((this.url.searchParams.get("order") ?? "date_d") == "date_d")
         {
-            let filtered = searchHasFilters(this.url);
-            await this.updateNewWorks(getSearchKey(tags), illusts.map(({ id }) => id), { page, filtered });
+            let { key, broaderKey } = getNewWorksKeys(this.url);
+            let filtered = !showsNewestWorks(this.url);
+            await this.updateNewWorks(key, illusts.map(({ id }) => id), { page, broaderKey, filtered });
         }
 
         // Populate thumbnail data with this data.
@@ -416,6 +419,7 @@ class UI extends Widget
                     ${ helpers.createBoxLink({label: "More filters",    classes: ["more-filters-button"] }) }
 
                     <div class=search-actions>
+                        ${ helpers.createBoxLink({label: "Save", icon: "mat:push_pin", classes: ["save-search-button", "popup"]}) }
                         ${ helpers.createBoxLink({label: "Index", popup: "Count bookmarks ahead of time, so Popular is faster", classes: ["popularity-index-button"]}) }
                         ${ helpers.createBoxLink({label: "Reset", popup: "Clear all search options", classes: ["reset-search"] }) }
                     </div>
@@ -493,6 +497,14 @@ class UI extends Widget
         });
 
         dataSource.setupHideBookmarked(this.root);
+
+        this._saveSearchButton = this.querySelector(".save-search-button");
+        this._saveSearchButton.addEventListener("click", (e) => {
+            e.preventDefault();
+            this._toggleSavedSearch();
+        });
+        window.addEventListener("recent-tag-searches-changed", () => this._refreshSavedSearch(), this._signal);
+        this._refreshSavedSearch();
 
         this.querySelector(".popularity-index-button").addEventListener("click", (e) => {
             e.preventDefault();
@@ -650,42 +662,13 @@ class UI extends Widget
                 });
                 new DateRangeInput({ container: dropdown.root, dataSource });
 
-                // The time filter is a range, but I'm not sure what time zone it filters in
-                // (presumably either JST or UTC).  There's also only a date and not a time,
-                // which means you can't actually filter "today", since there's no way to specify
-                // which "today" you mean.  So, we offer filtering starting at "this week",
-                // and you can just use the default date sort if you want to see new posts.
-                // For "this week", we set the end date a day in the future to make sure we
-                // don't filter out posts today.
+                // There's only a date and not a time, which means you can't actually filter "today",
+                // since there's no way to specify which "today" you mean.  So, we offer filtering
+                // starting at "this week", and you can just use the default date sort if you want to
+                // see new posts.
                 dataSource.setItem(dropdown, { type: "time-all", fields: {scd: null, ecd: null} });
-
-                let formatDate = (date) =>
-                {
-                    return (date.getYear() + 1900).toFixed().padStart(2, "0") + "-" +
-                            (date.getMonth() + 1).toFixed().padStart(2, "0") + "-" +
-                            date.getDate().toFixed().padStart(2, "0");
-                };
-
-                let setDateFilter = (name, start, end) =>
-                {
-                    let startDate = formatDate(start);
-                    let endDate = formatDate(end);
-                    dataSource.setItem(dropdown, { type: name, fields: {scd: startDate, ecd: endDate} });
-                };
-
-                let tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
-                let lastWeek = new Date(); lastWeek.setDate(lastWeek.getDate() - 7);
-                let lastMonth = helpers.other.addMonths(new Date(), -1);
-                let lastYear = helpers.other.addMonths(new Date(), -12);
-                setDateFilter("time-week", lastWeek, tomorrow);
-                setDateFilter("time-month", lastMonth, tomorrow);
-                setDateFilter("time-year", lastYear, tomorrow);
-                for(let yearsAgo = 1; yearsAgo <= 7; ++yearsAgo)
-                {
-                    let startYear = helpers.other.addMonths(new Date(), -(yearsAgo + 1)*12);
-                    let endYear = helpers.other.addMonths(new Date(), -yearsAgo*12);
-                    setDateFilter("time-years-ago-" + yearsAgo, startYear, endYear);
-                }
+                for(let [name, [scd, ecd]] of Object.entries(getTimePeriods()))
+                    dataSource.setItem(dropdown, { type: `time-${name}`, fields: { scd, ecd } });
 
                 return dropdown;
             },
@@ -710,5 +693,49 @@ class UI extends Widget
         if(search)
             search += " ";
         this.querySelector(".tag-search-box .input-field-container > input").value = search;
+    }
+
+    // Return whether this search is saved, and whether it's saved with its current sort and filters.
+    _getSavedState()
+    {
+        let tags = this.dataSource._searchTags?.trim();
+        let filters = getSearchFilters(this.dataSource.url, { defaultSort: ppixiv.settings.get("new_search_sort") });
+        let isSaved = !!tags && SavedSearchTags.groupNameForTag(tags) != null;
+        return { tags, filters, isSaved, isCurrent: isSaved && isSameFilters(SavedSearchTags.getFilters(tags), filters) };
+    }
+
+    _refreshSavedSearch()
+    {
+        let { tags, isSaved, isCurrent } = this._getSavedState();
+        let button = this._saveSearchButton;
+        button.hidden = !tags;
+        button.querySelector(".label").innerText = isCurrent? "Saved":"Save";
+        button.dataset.popup = isCurrent? "Remove from saved searches":
+            isSaved? "Save the current sort and filters with this saved search":
+            "Save this search with its sort and filters";
+        helpers.html.setClass(button, "selected", isCurrent);
+    }
+
+    _toggleSavedSearch()
+    {
+        let { tags, filters, isSaved, isCurrent } = this._getSavedState();
+        if(isCurrent)
+        {
+            // Keep it in recent searches.
+            SavedSearchTags.remove(tags);
+            SavedSearchTags.add(tags);
+            ppixiv.message.show("Removed from saved searches");
+        }
+        else if(isSaved)
+        {
+            SavedSearchTags.setFilters(tags, filters);
+            ppixiv.message.show("Saved search updated");
+        }
+        else
+        {
+            let group = SavedSearchTags.getDefaultGroup();
+            SavedSearchTags.add(tags, { group, filters });
+            ppixiv.message.show(`Saved in "${group}"`);
+        }
     }
 }

@@ -10,7 +10,10 @@ import NewWorks, { getSearchKey } from '../web/vview/misc/new-works.js';
 
 const { splitSearchTags } = await import('../web/vview/util/pixiv.js');
 const { addMonths } = await import('../web/vview/util/other.js');
-const { getSearchRequest, getSearchResults, getSearchUrlWithoutFilters, getTagSearchUrl, searchHasFilters } =
+const {
+    getNewestSearchUrl, getNewWorksKeys, getSearchRequest, getSearchResults, getSearchUrlWithoutFilters, getTagSearchUrl,
+    searchHasFilters, showsNewestWorks,
+} =
     await import('../web/vview/sites/pixiv/search-request.js');
 const { default: EncodeMKV } = await import('../web/vview/misc/encode-mkv.js');
 const { default: SavedSearchTags } = await import('../web/vview/misc/saved-search-tags.js');
@@ -165,21 +168,24 @@ test("new works since the last visit", async() => {
     assert.equal(key, "search/a b");
 
     // Nothing is new the first time.
-    assert.equal(await newWorks.countNew(key, ["5"]), null);
+    assert.equal(await newWorks.getCount(key), null);
     assert.equal(await newWorks.visit(key, ["10", "9"]), null);
 
     // Checking doesn't count as a visit.
-    assert.equal(await newWorks.countNew(key, ["12", "11", "10"]), 2);
-    assert.equal(await newWorks.countNew(key, ["12", "11", "10"]), 2);
+    let checkedAt = now;
+    assert.deepEqual(await newWorks.check(key, ["12", "11", "10"]), { count: 2, hasMore: false, checkedAt });
+    assert.deepEqual(await newWorks.check(key, ["12", "11", "10"]), { count: 2, hasMore: false, checkedAt });
 
     now += 60*minute;
     assert.equal(await newWorks.getBaseline(key), 10);
+    assert.deepEqual(await newWorks.getCount(key), { count: 2, hasMore: false, checkedAt });
     assert.equal(await newWorks.visit(key, ["12", "11", "10"]), 10);
+    assert.deepEqual(await newWorks.getCount(key), { count: 0, hasMore: false, checkedAt });
 
     // Reloading soon after keeps the marks.
     now += 10*minute;
     assert.equal(await newWorks.visit(key, ["13", "12"]), 10);
-    assert.equal(await newWorks.countNew(key, ["13"]), 0);
+    assert.equal((await newWorks.check(key, ["13"])).count, 0);
 
     // Older results, such as from a filtered search, don't move this backwards.
     now += 60*minute;
@@ -191,6 +197,48 @@ test("new works since the last visit", async() => {
     now += 366*24*60*minute;
     await new NewWorks({ storage, now: () => now }).visit("other", ["1"]);
     assert.deepEqual([...storage.data.keys()], ["other"]);
+});
+
+test("new works in searches with filters", async() => {
+    const hour = 60*60*1000;
+    let now = 1000*hour;
+    let newWorks = new NewWorks({ storage: makeStorage(), now: () => now });
+    let search = (query) => new URL(`https://www.pixiv.net/search?q=a%20B&${query}`);
+
+    let { key, broaderKey } = getNewWorksKeys(search("type=manga&s_mode=tag&mode=r18&order=popular_d&blt=100&lang=en"));
+    assert.equal(key, "search/a b?mode=r18&type=manga");
+    assert.equal(broaderKey, "search/a b");
+    assert.deepEqual(getNewWorksKeys(search("mode=all&blt=100")), { key: "search/a b", broaderKey: null });
+    assert.deepEqual(getNewWorksKeys(search("s_mode=tc")), { key: "search/a b?s_mode=tc", broaderKey: null });
+
+    // The first check starts counting.
+    assert.equal((await newWorks.check(key, ["10"], { broaderKey })).count, 0);
+    now += hour;
+    assert.deepEqual(await newWorks.check(key, ["12", "11"], { broaderKey }), { count: 2, hasMore: true, checkedAt: now });
+    assert.equal((await newWorks.check(key, ["12", "11"], { broaderKey, isLastPage: true })).hasMore, false);
+
+    // Looking at the same search without filters shows these works too.
+    assert.equal(await newWorks.visit(broaderKey, ["13", "12"]), null);
+    assert.equal((await newWorks.getCount(key, { broaderKey })).count, 0);
+    assert.equal((await newWorks.check(key, ["14", "12"], { broaderKey })).count, 1);
+
+    // The other way around, there can still be new works.
+    now += hour;
+    assert.equal(await newWorks.visit(key, ["15", "14"], { broaderKey }), 13);
+    now += hour;
+    assert.equal(await newWorks.getBaseline(key, { broaderKey }), 15);
+    assert.equal(await newWorks.getBaseline(broaderKey), 13);
+});
+
+test("which searches show new works", () => {
+    let search = (query) => new URL(`https://www.pixiv.net/search?q=a${query}`);
+    for(let query of ["", "&order=date_d", "&mode=safe&type=manga", "&blt=&scd="])
+        assert.equal(showsNewestWorks(search(query)), true, query);
+    for(let query of ["&order=date", "&order=popular_d", "&blt=100", "&bgt=100", "&scd=2026-01-01", "&ecd=2026-01-01"])
+        assert.equal(showsNewestWorks(search(query)), false, query);
+
+    let url = getNewestSearchUrl(search("&mode=safe&blt=100&scd=2026-01-01&p=2&order=date#ppixiv?popsort=hybrid&rank=day&hide-bookmarked=1"));
+    assert.equal(url.href, "https://www.pixiv.net/search?q=a&mode=safe#ppixiv?hide-bookmarked=1");
 });
 
 test("failed downloads are retried, and finished ones are kept", async() => {
@@ -269,4 +317,42 @@ test("saved search groups", (t) => {
 
     SavedSearchTags.deleteGroup("g1");
     assert.deepEqual(data(), []);
+});
+
+test("filters of saved searches", (t) => {
+    let settings = makeSettings({ "recent-tag-searches": ["a", { type: "section", name: "g1" }, "b", { type: "section", name: "g2" }] });
+    globalThis.ppixiv = { settings, message: { show: () => { } } };
+    t.mock.method(console, "log", () => { });
+    let filters = { mode: "safe" };
+
+    // Existing saved searches don't have any.
+    assert.equal(SavedSearchTags.getFilters("b"), null);
+    SavedSearchTags.setFilters("b", filters);
+    assert.deepEqual(SavedSearchTags.getFilters("b"), filters);
+
+    // They're kept when editing or moving a search.
+    SavedSearchTags.modifyTag("b", "c");
+    SavedSearchTags.move("c", 0);
+    SavedSearchTags.move("c", 3);
+    assert.deepEqual(SavedSearchTags.getFilters("c"), filters);
+    assert.deepEqual(settings.get("saved-search-filters"), { c: filters });
+
+    // Only saved searches have filters.  Saving a search again doesn't bring back its old filters.
+    SavedSearchTags.remove("c");
+    SavedSearchTags.add("c");
+    assert.equal(SavedSearchTags.getFilters("c"), null);
+    SavedSearchTags.add("c", { group: "g2" });
+    assert.equal(SavedSearchTags.getFilters("c"), null);
+    SavedSearchTags.add("a", { group: "g2", filters });
+    assert.deepEqual(settings.get("saved-search-filters"), { a: filters });
+    assert.equal(SavedSearchTags.getFilters("constructor"), null);
+
+    // New ones are added to the last group that's open.
+    assert.equal(SavedSearchTags.getDefaultGroup(), "g2");
+    settings.set("collapsed-tag-groups", ["g2"]);
+    assert.equal(SavedSearchTags.getDefaultGroup(), "g1");
+    settings.set("collapsed-tag-groups", ["g1", "g2"]);
+    assert.equal(SavedSearchTags.getDefaultGroup(), "g2");
+    settings.set("recent-tag-searches", ["a"]);
+    assert.equal(SavedSearchTags.getDefaultGroup(), "Saved tags");
 });

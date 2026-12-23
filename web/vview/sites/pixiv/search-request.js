@@ -1,5 +1,6 @@
 // Helpers for Pixiv's search API.
 import { hasExcludedTags, splitExcludedTags } from '/vview/misc/search-tags.js';
+import { getSearchKey } from '/vview/misc/new-works.js';
 import Args from '/vview/util/args.js';
 
 // Return the API URL and arguments to request a page of search results using the filters in a search
@@ -108,6 +109,46 @@ export function searchHasFilters(searchUrl)
         return true;
 
     return [...params].some(([key, value]) => value != "" && !parametersWithoutFilters.has(key));
+}
+
+// Filters that leave out new works.  They don't have many bookmarks yet, and might be outside of a range of dates.
+const filtersWithoutNewWorks = ["blt", "bgt", "scd", "ecd"];
+
+// Return the URL for the newest works in a search.  This keeps all filters that don't leave out new works.
+export function getNewestSearchUrl(searchUrl)
+{
+    let args = new Args(searchUrl);
+    for(let key of ["order", "p", ...filtersWithoutNewWorks])
+        args.query.delete(key);
+    for(let key of ["popsort", "rank"])
+        args.hash.delete(key);
+    return args.url;
+}
+
+// Return true if a search shows the newest works first, without leaving out any that match its other filters.
+export function showsNewestWorks(searchUrl)
+{
+    let params = searchUrl.searchParams;
+    return (params.get("order") ?? "date_d") == "date_d" && !filtersWithoutNewWorks.some((key) => params.get(key));
+}
+
+// Return the keys to use with NewWorks for a search.  If the search has filters, broaderKey is the key for the
+// same search without them, since that includes the same works.
+export function getNewWorksKeys(searchUrl)
+{
+    searchUrl = getNewestSearchUrl(searchUrl);
+    let params = searchUrl.searchParams;
+    let searchKey = getSearchKey(params.get("q") ?? "");
+    if(!searchHasFilters(searchUrl))
+        return { key: searchKey, broaderKey: null };
+
+    let isDefault = ([key, value]) => ["q", "lang"].includes(key) || value == "" ||
+        value == { type: "artwork", mode: "all", s_mode: "tag" }[key];
+    let filters = new URLSearchParams([...params].filter((param) => !isDefault(param)));
+    filters.sort();
+
+    // Searching titles and captions finds works that searching for tags doesn't.
+    return { key: `${searchKey}?${filters}`, broaderKey: params.get("s_mode") == "tc"? null:searchKey };
 }
 
 // Return the URL to search for tags from the page at currentUrl.  If that's already a search, keep its sort and

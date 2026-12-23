@@ -16,6 +16,10 @@ function getNewest(illustIds)
     return Math.max(0, ...illustIds.map((illustId) => parseInt(illustId) || 0));
 }
 
+//
+// Some lists are part of a broader one, like a search with filters and the same search without them.  When the
+// user looks at one, they've also seen the newest works in the other, so most functions take an optional
+// broaderKey.
 export default class NewWorks
 {
     constructor({
@@ -68,22 +72,28 @@ export default class NewWorks
         await this._storage.multiSet(Object.fromEntries(Object.entries(visits).filter(isNewer)));
     }
 
+    // Return the visits to a list and the broader one, if there are any.
+    async _getVisits(key, broaderKey)
+    {
+        let visits = [await this._get(key), broaderKey != null? await this._get(broaderKey):null];
+        return visits.filter((visit) => visit != null);
+    }
+
     // Return the newest work from before the current visit.  Works with higher IDs are new.  Return null if
     // this is the first visit.
-    async getBaseline(key)
+    async getBaseline(key, { broaderKey=null }={})
     {
-        let visit = await this._get(key);
-        if(visit == null)
-            return null;
-
-        let sameVisit = this._now() - visit.visitedAt < visitTime;
-        return sameVisit? visit.baseline:visit.newest;
+        let baselines = (await this._getVisits(key, broaderKey)).map(({ visitedAt, baseline, newest }) => {
+            let sameVisit = this._now() - visitedAt < visitTime;
+            return sameVisit? baseline:newest;
+        }).filter((baseline) => baseline != null);
+        return baselines.length > 0? Math.max(...baselines):null;
     }
 
     // The user is viewing the newest works in a list.  Return the same thing as getBaseline.
-    async visit(key, illustIds)
+    async visit(key, illustIds, { broaderKey=null }={})
     {
-        let baseline = await this.getBaseline(key);
+        let baseline = await this.getBaseline(key, { broaderKey });
         let visit = await this._get(key);
         let newest = Math.max(getNewest(illustIds), visit?.newest ?? 0);
         if(newest > 0)
@@ -91,18 +101,52 @@ export default class NewWorks
         return baseline;
     }
 
-    // Return how many works have been posted since the last visit, without counting this as one.  Return null
-    // if the list hasn't been visited.
-    async countNew(key, illustIds)
+    // Count works that have been posted since the last visit, without counting this as one.  If the list hasn't
+    // been visited, start counting from now on.  illustIds is the first page of the list, and isLastPage is true
+    // if there aren't any others.
+    //
+    // Return the same thing as getCount.
+    async check(key, illustIds, { broaderKey=null, isLastPage=false }={})
     {
-        let visit = await this._get(key);
-        if(visit == null)
+        let visits = await this._getVisits(key, broaderKey);
+        let newest = getNewest(illustIds);
+        if(visits.length == 0)
+        {
+            visits = [{ newest }];
+            await this._set(key, { newest, baseline: newest, visitedAt: this._now() });
+        }
+
+        let lastSeen = Math.max(...visits.map((visit) => visit.newest));
+        let count = illustIds.filter((illustId) => parseInt(illustId) > lastSeen).length;
+
+        // If the whole page is new, there may be more.
+        let hasMore = count > 0 && count == illustIds.length && !isLastPage;
+        await this._set(getCountKey(key), { count, hasMore, newest, visitedAt: this._now() });
+        return { count, hasMore, checkedAt: this._now() };
+    }
+
+    // Return the result of the last check as { count, hasMore, checkedAt }, or null if there wasn't one.
+    async getCount(key, { broaderKey=null }={})
+    {
+        let check = await this._get(getCountKey(key));
+        if(check == null)
             return null;
-        return illustIds.filter((illustId) => parseInt(illustId) > visit.newest).length;
+
+        // Nothing is new if the user looked at the list since then.
+        let { count, hasMore, newest, visitedAt: checkedAt } = check;
+        let visits = await this._getVisits(key, broaderKey);
+        if(visits.some((visit) => visit.newest >= newest))
+            return { count: 0, hasMore: false, checkedAt };
+        return { count, hasMore, checkedAt };
     }
 }
 
-// Return the key for a search.  This is only the tags, so changing filters doesn't start over.
+function getCountKey(key)
+{
+    return `count/${key}`;
+}
+
+// Return the key for a search without any filters.  For searches with filters, see getNewWorksKeys.
 export function getSearchKey(tags)
 {
     return "search/" + tags.trim().replace(/[\s　]+/g, " ").toLowerCase();

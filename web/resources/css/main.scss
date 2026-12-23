@@ -2392,9 +2392,16 @@ body.hide-r18g .r18g { display: none; }
         .entry .new-count {
             padding: 0 .5em;
             border-radius: 6px;
-            &:not(:empty) { background-color: #0060c0; color: #fff; }
-            &.message { background: none; color: #aaa; }
+            white-space: nowrap;
+            color: #aaa;
+            &.link {
+                background-color: #0060c0;
+                color: #fff;
+                @media(hover: hover) { &:hover { background-color: #0070e0; } }
+            }
         }
+        .entry.selected .new-count.link { background-color: #fff; color: #0050a0; }
+        &.editing .entry .new-count { display: none; }
 
         // When editing, reduce the padding on the section headers to match the other rows, so
         // the buttons line up.
@@ -2418,9 +2425,20 @@ body.hide-r18g .r18g { display: none; }
                 display: none;
             }
    
-            .search {
+            // The saved sort and filters are underneath the tags.
+            .search-and-filters {
                 flex: 1;
-                height: 100%;
+                min-width: 0;
+                display: grid;
+                gap: .35em;
+            }
+            .filters {
+                font-size: 80%;
+                color: #aaa;
+            }
+            &.selected .filters { color: inherit; }
+
+            .search {
                 display: inline-flex;
                 flex-direction: row;
                 flex-wrap: wrap;
@@ -2434,9 +2452,8 @@ body.hide-r18g .r18g { display: none; }
             .search .word {
                 display: inline-flex;
                 align-items: center;
-                height: 100%;
                 line-height: 1em;
-    
+
                 &.or {
                     font-size: 12px;
                     color: #aaa;

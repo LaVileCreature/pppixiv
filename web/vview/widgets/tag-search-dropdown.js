@@ -4,10 +4,14 @@ import DragHandler from '/vview/misc/drag-handler.js';
 import { DropdownBoxOpener, DropdownMenuOpener } from '/vview/widgets/dropdown.js';
 import { ConfirmPrompt, TextPrompt } from '/vview/widgets/prompts.js';
 import { createTagLink } from '/vview/widgets/tag-list-widget.js';
-import { getSearchRequest, getSearchResults } from '/vview/sites/pixiv/search-request.js';
-import { getSearchKey } from '/vview/misc/new-works.js';
+import { getNewestSearchUrl, getNewWorksKeys, getSearchRequest, getSearchResults } from '/vview/sites/pixiv/search-request.js';
+import { describeFilters, getSavedSearchUrl, getSearchFilters } from '/vview/misc/saved-search-filters.js';
 import { TagDropdownWidget } from '/vview/sites/data-source.js';
 import { helpers } from '/vview/misc/helpers.js';
+
+// When the search box is opened, check for new works in this many saved searches that weren't checked for this long.
+const maxAutoChecks = 10;
+const autoCheckInterval = 6*60*60*1000;
 
 // Handle showing the search history and tag edit dropdowns.
 export class TagSearchBoxWidget extends widget
@@ -141,6 +145,8 @@ export class TagSearchBoxWidget extends widget
         if(tags.length == 0)
             return;
 
+        let savedSearchUrl = this._dropdownOpener.dropdown?.getChosenSearchUrl(tags);
+
         // Add this tag to the recent search list.
         SavedSearchTags.add(tags);
 
@@ -153,8 +159,7 @@ export class TagSearchBoxWidget extends widget
         }
         
         // Run the search.
-        let args = helpers.getArgsForTagSearch(tags, ppixiv.plocation);
-        helpers.navigate(args);
+        helpers.navigate(savedSearchUrl ?? helpers.getArgsForTagSearch(tags, ppixiv.plocation));
     }
 }
 
@@ -179,9 +184,9 @@ class TagSearchDropdownWidget extends widget
             </div>
         `});
 
-        // The results of checking saved searches for new works.
+        // The results of checking saved searches for new works, by tags.
         this._newCounts = new Map();
-        this._checkingGroup = false;
+        this._runningCheck = null;
 
         this._autocompleteCache = new Map();
         this._disableAutocompleteUntil = 0;
@@ -430,6 +435,18 @@ class TagSearchDropdownWidget extends widget
             return;
         }
         
+        // Clicking the number of new works shows them.
+        if(!this.editing && e.target.closest(".new-count.link"))
+        {
+            e.stopPropagation();
+            e.preventDefault();
+
+            this._inputElement.blur();
+            this._onnavigate();
+            helpers.navigate(this._getNewestUrl(entry.dataset.tag));
+            return;
+        }
+
         let tagButton = e.target.closest("a[data-tag]");
         if(tagButton)
         {
@@ -474,42 +491,7 @@ class TagSearchDropdownWidget extends widget
                 e.stopPropagation();
                 e.preventDefault();
 
-                // Figure out which group to put it in.  If there are no groups, this is the first
-                // saved search, so create "Saved tags" by default.  If there's just one group, use
-                // it.  Otherwise, ask the user.
-                //
-                // maybe only expand one group at a time
-                let tagGroups = new Set(SavedSearchTags.getAllGroups().keys());
-                tagGroups.delete(null); // ignore the recents group
-                let addToGroup = "Saved tags";
-                if(tagGroups.size == 1)
-                    addToGroup = Array.from(tagGroups)[0];
-                else if(tagGroups.size > 1)
-                {
-                    // For now, add to the bottommost uncollapsed group.  This is a group which is
-                    // closest to recents, where the user should be able to see where the tag he
-                    // saved went.
-                    let allGroups = new Set(SavedSearchTags.getAllGroups().keys());
-                    allGroups.delete(null);
-
-                    let collapsedGroups = SavedSearchTags.getCollapsedTagGroups();
-                    addToGroup = null;
-                    for(let group of allGroups)
-                    {
-                        if(collapsedGroups.has(group))
-                            continue;
-                        addToGroup = group;
-                    }
-
-                    if(addToGroup == null)
-                    {
-                        // If no groups are uncollapsed, use the last group.  It'll be uncollapsed
-                        // below.
-                        for(let group of allGroups)
-                            addToGroup = group;
-                    }
-                }
-
+                let addToGroup = SavedSearchTags.getDefaultGroup();
                 console.log(`Adding search "${entry.dataset.tag}" to group "${addToGroup}"`);
 
                 // If the group we're adding to is collapsed, uncollapse it.
@@ -519,8 +501,13 @@ class TagSearchDropdownWidget extends widget
                     SavedSearchTags.setTagGroupCollapsed(addToGroup, false);
                 }
 
+                // If this is the search that's being viewed, save its filters too.
+                let filters = null;
+                if(helpers.pixiv.getSearchTagsFromUrl(ppixiv.plocation)?.trim() == entry.dataset.tag.trim())
+                    filters = getSearchFilters(ppixiv.plocation, { defaultSort: ppixiv.settings.get("new_search_sort") });
+
                 // Add or change the tag to a saved tag.
-                SavedSearchTags.add(entry.dataset.tag, {group: addToGroup, addToEnd: true});
+                SavedSearchTags.add(entry.dataset.tag, {group: addToGroup, addToEnd: true, filters});
 
                 // We tried to keep the new tag in view, but scroll it into view if it isn't, such as
                 // if we had to expand the group and the scroll position is in the wrong place now.
@@ -546,6 +533,14 @@ class TagSearchDropdownWidget extends widget
                     return;
 
                 SavedSearchTags.modifyTag(entry.dataset.tag, newTags);                
+                return;
+            }
+
+            if(e.target.closest(".forget-filters-button"))
+            {
+                e.stopPropagation();
+                e.preventDefault();
+                SavedSearchTags.setFilters(entry.dataset.tag, null);
                 return;
             }
 
@@ -619,7 +614,7 @@ class TagSearchDropdownWidget extends widget
             e.stopPropagation();
             e.preventDefault();
             SavedSearchTags.setTagGroupCollapsed(tagSection.groupName, false);
-            this._checkGroup(tagSection.groupName);
+            this._checkSearches(SavedSearchTags.getAllGroups().get(tagSection.groupName) ?? []);
             return;
         }
 
@@ -664,6 +659,7 @@ class TagSearchDropdownWidget extends widget
         
         // Clear the selection on input.
         this.setSelection(null);
+        this._chosenSearch = null;
 
         // Update autocomplete when the text changes.
         this._runAutocomplete();
@@ -687,6 +683,9 @@ class TagSearchDropdownWidget extends widget
 
         this._selectCurrentSearch();
         this._runAutocomplete();
+
+        await this._loadNewCounts();
+        this._checkOldCounts();
     }
 
     hide()
@@ -896,9 +895,13 @@ class TagSearchDropdownWidget extends widget
                     ${ helpers.createIcon("mat:push_pin") }
                 </div>
 
-                <span class=search></span>
-                <span class=new-count></span>
+                <span class=search-and-filters>
+                    <span class=search></span>
+                    <span class=filters hidden></span>
+                </span>
+                <span class=new-count hidden></span>
 
+                <span class="edit-button forget-filters-button popup" data-popup="Remove the saved sort and filters" data-shown-in="saved" hidden>${ helpers.createIcon("mat:filter_alt_off") }</span>
                 <span class="edit-button edit-tags-button popup" data-popup="Edit tags" data-shown-in="saved">${ helpers.createIcon("mat:edit") }</span>
                 <span class="edit-button delete-entry popup" data-popup="Remove" data-shown-in="recent saved">${ helpers.createIcon("mat:close") }</span>
             </a>
@@ -945,66 +948,41 @@ class TagSearchDropdownWidget extends widget
             tagContainer.appendChild(span);
         }
 
-        let url = helpers.getArgsForTagSearch(targetTags, ppixiv.plocation);
-        entry.href = url;
+        entry.href = helpers.getArgsForTagSearch(targetTags, ppixiv.plocation);
         if(entry.classList.contains("saved"))
+        {
+            // Saved searches with filters always use them.  Others keep the filters of the current search.
+            let filters = SavedSearchTags.getFilters(targetTags);
+            if(filters != null)
+            {
+                entry.href = getSavedSearchUrl(targetTags, filters);
+                let filtersNode = entry.querySelector(".filters");
+                filtersNode.textContent = describeFilters(filters).join(" · ");
+                filtersNode.hidden = false;
+                entry.querySelector(".forget-filters-button").hidden = false;
+            }
             this._refreshNewCount(entry);
+        }
         return entry;
     }
 
-    // Show the result of checking a saved search for new works, if any.
+    // Show how many new works there are in a saved search, if we know.
     _refreshNewCount(entry)
     {
-        let text = this._newCounts.get(entry.dataset.tag) ?? "";
+        let { count=0, hasMore, message } = this._newCounts.get(entry.dataset.tag) ?? {};
         let node = entry.querySelector(".new-count");
-        node.textContent = text;
-        helpers.html.setClass(node, "message", !/new$/.test(text));
+        node.textContent = message ?? `${count}${hasMore? "+":""} new`;
+        node.hidden = message == null && count == 0;
+
+        let isLink = message == null;
+        helpers.html.setClass(node, "link", isLink);
+        helpers.html.setClass(node, "popup", isLink);
+        node.dataset.popup = isLink? "Show new works":"";
     }
 
-    // See if there are new works in each search in a group.  This only happens when the user asks for it, and
-    // loads one page per search.
-    async _checkGroup(groupName)
+    _setNewCount(tags, count)
     {
-        // Only run one check at a time, so we don't send requests too quickly.
-        if(this._checkingGroup)
-            return;
-
-        this._checkingGroup = true;
-        try {
-            let searches = SavedSearchTags.getAllGroups().get(groupName) ?? [];
-            for(let [idx, tags] of searches.entries())
-            {
-                if(idx > 0)
-                    await helpers.other.sleep(1000, { signal: this.shutdownSignal });
-
-                this._setNewCount(tags, "Checking...");
-                let text;
-                try {
-                    text = await this._getNewCount(tags);
-                } catch(e) {
-                    if(this.hasShutdown)
-                        return;
-
-                    // Stop if something goes wrong, since the rest probably won't work either.
-                    console.log(`Couldn't check ${tags}:`, e);
-                    this._setNewCount(tags, "");
-                    ppixiv.message.show(`Couldn't check for new works: ${e.message}`);
-                    return;
-                }
-                this._setNewCount(tags, text);
-            }
-        } catch(e) {
-            // We were closed while waiting.
-            if(!this.hasShutdown)
-                throw e;
-        } finally {
-            this._checkingGroup = false;
-        }
-    }
-
-    _setNewCount(tags, text)
-    {
-        this._newCounts.set(tags, text);
+        this._newCounts.set(tags, count);
         for(let entry of this._inputDropdownContents.querySelectorAll(".entry.saved"))
         {
             if(entry.dataset.tag == tags)
@@ -1012,20 +990,112 @@ class TagSearchDropdownWidget extends widget
         }
     }
 
-    async _getNewCount(tags)
+    // Return the URL to view new works in a saved search.
+    _getNewestUrl(tags)
     {
-        // Use the same filters that clicking the search will use.
-        let searchUrl = helpers.getArgsForTagSearch(tags, ppixiv.plocation).url;
-        let { url, args, excludedTags } = getSearchRequest(searchUrl, { tags, page: 1, apiArgs: { q: tags, order: "date_d", blt: null, bgt: null } });
-        let result = await helpers.pixivRequest.getOrThrow(url, args, { signal: this.shutdownSignal });
-        let illustIds = getSearchResults(result, { excludedTags }).data.map(({ id }) => id).filter((id) => id != null);
+        return getNewestSearchUrl(getSavedSearchUrl(tags, SavedSearchTags.getFilters(tags) ?? {}));
+    }
 
-        let count = await ppixiv.newWorks.countNew(getSearchKey(tags), illustIds);
-        if(count == null)
-            return "Not visited yet";
-        if(count == 0)
-            return "Nothing new";
-        return `${count}${count == illustIds.length? "+":""} new`;
+    // Load the results of the last check for each saved search.
+    async _loadNewCounts()
+    {
+        for(let [group, searches] of SavedSearchTags.getAllGroups())
+        {
+            if(group == null)
+                continue;
+
+            for(let tags of searches)
+            {
+                let { key, broaderKey } = getNewWorksKeys(this._getNewestUrl(tags));
+                let count = await ppixiv.newWorks.getCount(key, { broaderKey });
+                if(this.hasShutdown)
+                    return;
+                if(count != null)
+                    this._setNewCount(tags, count);
+            }
+        }
+    }
+
+    // Check visible searches that haven't been checked recently.  Only check a few each time, starting with the
+    // oldest, so we don't send many requests just because the user opened the search box.
+    _checkOldCounts()
+    {
+        let getTime = (tags) => this._newCounts.get(tags)?.checkedAt ?? 0;
+        let collapsedGroups = SavedSearchTags.getCollapsedTagGroups();
+        let searches = [...SavedSearchTags.getAllGroups()].
+            filter(([group]) => group != null && !collapsedGroups.has(group)).
+            flatMap(([, searches]) => searches).
+            filter((tags) => Date.now() - getTime(tags) > autoCheckInterval).
+            sort((lhs, rhs) => getTime(lhs) - getTime(rhs)).
+            slice(0, maxAutoChecks);
+        this._checkSearches(searches, { isAutomatic: true });
+    }
+
+    // See if there are new works in each search.  This loads one page per search.
+    async _checkSearches(searches, { isAutomatic=false }={})
+    {
+        // Only run one check at a time, so we don't send requests too quickly.  If the user asks for one, it
+        // replaces an automatic one.
+        if(this._runningCheck != null && (isAutomatic || !this._runningCheck.isAutomatic))
+            return;
+
+        let check = this._runningCheck = { isAutomatic };
+        let isStopped = () => this.hasShutdown || this._runningCheck != check;
+        try {
+            for(let [idx, tags] of searches.entries())
+            {
+                if(idx > 0)
+                    await helpers.other.sleep(1000, { signal: this.shutdownSignal });
+                if(isStopped())
+                    return;
+
+                let oldCount = this._newCounts.get(tags);
+                if(!isAutomatic)
+                    this._setNewCount(tags, { message: "Checking..." });
+
+                let count;
+                try {
+                    count = await this._checkSearch(tags);
+                } catch(e) {
+                    if(isStopped())
+                        return;
+
+                    // Stop if something goes wrong, since the rest probably won't work either.
+                    console.log(`Couldn't check ${tags}:`, e);
+                    this._setNewCount(tags, oldCount);
+                    if(!isAutomatic)
+                        ppixiv.message.show(`Couldn't check for new works: ${e.message}`);
+                    return;
+                }
+
+                if(!isAutomatic && count.count == 0)
+                    count = { ...count, message: "Nothing new" };
+                this._setNewCount(tags, count);
+            }
+        } catch(e) {
+            // We were closed while waiting.
+            if(!this.hasShutdown)
+                throw e;
+        } finally {
+            if(this._runningCheck == check)
+                this._runningCheck = null;
+        }
+    }
+
+    // Count new works in a saved search.  Return the same thing as NewWorks.check.
+    async _checkSearch(tags)
+    {
+        let searchUrl = this._getNewestUrl(tags);
+        let { url, args, excludedTags } = getSearchRequest(searchUrl, { tags, page: 1, apiArgs: { order: "date_d" } });
+        let result = await helpers.pixivRequest.getOrThrow(url, args, { signal: this.shutdownSignal });
+
+        // Muted works aren't interesting.
+        let { data, lastPage } = getSearchResults(result, { excludedTags });
+        let illustIds = data.filter(({ id, userId, tags }) => id != null &&
+            !ppixiv.muting.isUserIdMuted(userId) && !ppixiv.muting.anyTagMuted(tags ?? [])).map(({ id }) => id);
+
+        let { key, broaderKey } = getNewWorksKeys(searchUrl);
+        return await ppixiv.newWorks.check(key, illustIds, { broaderKey, isLastPage: lastPage <= 1 });
     }
 
     createSeparator(label, {
@@ -1126,6 +1196,7 @@ class TagSearchDropdownWidget extends widget
             // Set the new selection.
             let newEntry = allEntries[selectedIdx];
             this.setSelection(newEntry.dataset.tag);
+            this._chosenSearch = newEntry.dataset.tag;
 
             // selectionchange is fired async.  This doesn't make sense, since it makes it
             // impossible to tell what triggered it: this.navigating will be false by the time
@@ -1135,6 +1206,13 @@ class TagSearchDropdownWidget extends widget
         } finally {
             this.navigating = false;
         }
+    }
+
+    // If tags is a saved search with filters that was selected with the arrow keys, return its URL.
+    getChosenSearchUrl(tags)
+    {
+        let filters = SavedSearchTags.getFilters(tags);
+        return filters != null && this._chosenSearch?.trim() == tags? getSavedSearchUrl(tags, filters):null;
     }
 
     getSelection()
