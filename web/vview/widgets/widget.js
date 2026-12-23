@@ -205,7 +205,7 @@ export default class Widget extends Actor
             if(widget.root == null)
                 continue;
 
-            if(helpers.html.isAbove(widget.parent.root, widget.root))
+            if(!result.some((root) => root.contains(widget.root)))
                 result.push(widget.root);
         }
 

@@ -159,6 +159,10 @@ export default class ContextMenu extends Widget
         // If the page is navigated while the popup menu is open, clear the ID the
         // user clicked on, so we refresh and show the default.
         window.addEventListener("pp:popstate", (e) => {
+            // If the menu stayed open, the user is done with it.
+            if(this._keptOpen)
+                this.hide();
+
             if(this._clickedMediaId == null)
                 return;
 
@@ -329,8 +333,28 @@ export default class ContextMenu extends Widget
             let buttonName = this.buttons[e.mouseButton];
             if(buttonName != null)
                 this._buttonsDown[buttonName] = true;
+
+            // If something is clicked while the menu is held open, this isn't a quick click.
             if(e.mouseButton != 1)
+            {
+                this._openedByPress = null;
                 return;
+            }
+
+            // Right-clicking again closes the menu.  If this is somewhere else, open it there.
+            if(this._keptOpen)
+            {
+                let insideMenu = this.root.contains(e.target);
+                this.hide();
+                if(insideMenu || !this._contextMenuEnabledForElement(e.target))
+                {
+                    e.preventDefault();
+                    return;
+                }
+
+                // hide() cleared this.
+                this._buttonsDown[buttonName] = true;
+            }
 
             // If invert-popup-hotkey is true, hold shift to open the popup menu.  Otherwise,
             // hold shift to suppress the popup menu so the browser context menu will open.
@@ -352,7 +376,10 @@ export default class ContextMenu extends Widget
             if(this.toggleMode && this.visible)
                 this.hide();
             else
+            {
                 this.show({x: e.clientX, y: e.clientY, target: e.target});
+                this._openedByPress = { time: performance.now(), x: e.clientX, y: e.clientY };
+            }
         } else {
             // Releasing the left or right mouse button hides the menu if both the left
             // and right buttons are released.  Pressing right, then left, then releasing
@@ -365,8 +392,38 @@ export default class ContextMenu extends Widget
             if(buttonName != null)
                 this._buttonsDown[buttonName] = false;
 
+            if(e.mouseButton == 1 && this._isQuickClick(e))
+                this._keepOpen();
+
             this._hideIfAllButtonsReleased();
         }
+    }
+
+    // Return true if the user clicked to open the menu, instead of holding the button.
+    _isQuickClick({ clientX, clientY })
+    {
+        if(this._openedByPress == null || this.toggleMode)
+            return false;
+
+        let { time, x, y } = this._openedByPress;
+        return performance.now() - time < 250 && Math.hypot(clientX - x, clientY - y) < 10;
+    }
+
+    // Keep the menu open after the button is released, until the user clicks somewhere else.
+    _keepOpen()
+    {
+        this._keptOpen = true;
+        this._openedByPress = null;
+        this._hideOnOutsideClicks();
+    }
+
+    _hideOnOutsideClicks()
+    {
+        this.clickOutsideListener ??= new ClickOutsideListener([this], (target, { event }) => {
+            // pointerevent handles right clicks.
+            if(event.mouseButton != 1)
+                this.hide();
+        });
     }
 
     // If true, RMB toggles the menu instead of displaying while held, and we'll also hide the
@@ -431,7 +488,7 @@ export default class ContextMenu extends Widget
     // that can open the menu have been released.
     _hideIfAllButtonsReleased()
     {
-        if(this.toggleMode)
+        if(this.toggleMode || this._keptOpen)
             return;
 
         if(!this._buttonsDown["lmb"] && !this._buttonsDown["rmb"] && !this._buttonsDown["Control"])
@@ -502,12 +559,8 @@ export default class ContextMenu extends Widget
         window.addEventListener("dragstart", this.cancelEvent, true);
 
         // In toggle mode, close the popup if anything outside is clicked.
-        if(this.toggleMode && this.clickOutsideListener == null)
-        {
-            this.clickOutsideListener = new ClickOutsideListener([this.root], () => {
-                this.hide();
-            });
-        }
+        if(this.toggleMode)
+            this._hideOnOutsideClicks();
 
         let centeredElement = this.elementToCenter;
         if(centeredElement == null)
@@ -658,6 +711,8 @@ export default class ContextMenu extends Widget
             return;
 
         this.visible = false;
+        this._keptOpen = false;
+        this._openedByPress = null;
         this._hiddenTemporarily = false;
         this.applyVisibility();
         OpenWidgets.singleton.set(this, false);
@@ -1088,8 +1143,11 @@ export default class ContextMenu extends Widget
 
     onwheel = (e) =>
     {
-        // RMB-wheel zooming is confusing in toggle mode.
-        if(this.toggleMode)
+        // If the user uses the wheel while holding the button, this isn't a quick click.
+        this._openedByPress = null;
+
+        // RMB-wheel zooming is confusing if the menu stays open, unless the cursor is over the menu.
+        if(this.toggleMode || (this._keptOpen && !this.root.contains(e.target)))
             return;
 
         // Stop if zooming isn't enabled.
