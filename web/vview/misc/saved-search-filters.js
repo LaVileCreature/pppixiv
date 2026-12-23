@@ -40,9 +40,8 @@ export function getTimePeriods(now=new Date())
     return Object.fromEntries(Object.entries(periods).map(([name, dates]) => [name, dates.map(formatDate)]));
 }
 
-// Return the filters in a search page's URL.  Return null if there aren't any and it's sorted like new searches
-// are, which is defaultSort.  See getTagSearchUrl.
-export function getSearchFilters(searchUrl, { defaultSort="newest", now=new Date() }={})
+// Return the sort and filters in a search page's URL.
+export function getSearchFilters(searchUrl, { now=new Date() }={})
 {
     let args = new Args(searchUrl);
     let filters = { };
@@ -59,12 +58,15 @@ export function getSearchFilters(searchUrl, { defaultSort="newest", now=new Date
             filters[`#${key}`] = value;
     }
 
-    // Our own sorts replace Pixiv's.
-    let sort = filters["#popsort"] ?? filters.order ?? "newest";
+    // Our own sorts replace Pixiv's.  Always include the sort, so the search doesn't use whatever the default is
+    // later.
     if(filters["#popsort"] != null)
         delete filters.order;
     else
+    {
         delete filters["#rank"];
+        filters.order ??= "date_d";
+    }
 
     let [period] = Object.entries(getTimePeriods(now)).
         find(([, [start, end]]) => filters.scd == start && filters.ecd == end) ?? [];
@@ -75,13 +77,6 @@ export function getSearchFilters(searchUrl, { defaultSort="newest", now=new Date
         filters.time = period;
     }
 
-    let isOnlySort = Object.keys(filters).every((key) => key == "order" || key == "#popsort");
-    if(isOnlySort && sort == defaultSort)
-        return null;
-
-    // If this is sorted by newest, remember that instead of using whatever the default is later.
-    if(sort == "newest")
-        filters.order = "date_d";
     return filters;
 }
 

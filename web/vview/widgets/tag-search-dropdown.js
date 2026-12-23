@@ -7,11 +7,15 @@ import { createTagLink } from '/vview/widgets/tag-list-widget.js';
 import { getNewestSearchUrl, getNewWorksKeys, getSearchRequest, getSearchResults } from '/vview/sites/pixiv/search-request.js';
 import { describeFilters, getSavedSearchUrl, getSearchFilters } from '/vview/misc/saved-search-filters.js';
 import { TagDropdownWidget } from '/vview/sites/data-source.js';
+import { getFocusableNodes, makeButtonFocusable } from '/vview/misc/keyboard-focus.js';
 import { helpers } from '/vview/misc/helpers.js';
 
 // When the search box is opened, check for new works in this many saved searches that weren't checked for this long.
 const maxAutoChecks = 10;
 const autoCheckInterval = 6*60*60*1000;
+
+// Saved searches that couldn't be checked, and when that happened.
+const failedChecks = new Map();
 
 // Handle showing the search history and tag edit dropdowns.
 export class TagSearchBoxWidget extends widget
@@ -231,9 +235,8 @@ class TagSearchDropdownWidget extends widget
             // resize sets the width.  Use this instead of offsetWidth, since offsetWidth sometimes reads
             // as 0 here.
             let width = parseInt(this.root.style.width);
-            if(isNaN(width))
-                width = 600;
-            ppixiv.settings.set("tag-dropdown-width", width);
+            if(!isNaN(width))
+                ppixiv.settings.set("tag-dropdown-width", width);
         });
         observer.observe(this.root, { attributes: true });
 
@@ -515,7 +518,7 @@ class TagSearchDropdownWidget extends widget
                 // If this is the search that's being viewed, save its filters too.
                 let filters = null;
                 if(helpers.pixiv.getSearchTagsFromUrl(ppixiv.plocation)?.trim() == entry.dataset.tag.trim())
-                    filters = getSearchFilters(ppixiv.plocation, { defaultSort: ppixiv.settings.get("new_search_sort") });
+                    filters = getSearchFilters(ppixiv.plocation);
 
                 // Add or change the tag to a saved tag.
                 SavedSearchTags.add(entry.dataset.tag, {group: addToGroup, addToEnd: true, filters});
@@ -654,8 +657,18 @@ class TagSearchDropdownWidget extends widget
 
             this.move(e.code == "ArrowDown");
             break;
+
+        case "Tab":
+            // The dropdown isn't beside the input in the document, so the browser won't go to it by itself.
+            let firstNode = e.shiftKey? null:getFocusableNodes(this._inputDropdownContents)[0];
+            if(firstNode != null)
+            {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                firstNode.focus();
+            }
+            break;
         }
-        
     }
 
     _inputSelectionChange = (e) =>
@@ -962,7 +975,8 @@ class TagSearchDropdownWidget extends widget
         entry.href = helpers.getArgsForTagSearch(targetTags, ppixiv.plocation);
         if(entry.classList.contains("saved"))
         {
-            // Saved searches with filters always use them.  Others keep the filters of the current search.
+            // Saved searches with filters always use them.  Others, like ones from before filters were saved,
+            // keep the filters of the current search.
             let filters = SavedSearchTags.getFilters(targetTags);
             if(filters != null)
             {
@@ -989,6 +1003,15 @@ class TagSearchDropdownWidget extends widget
         helpers.html.setClass(node, "link", isLink);
         helpers.html.setClass(node, "popup", isLink);
         node.dataset.popup = isLink? "Show new works":"";
+
+        // This is inside a link, so it has to be made focusable separately.
+        if(isLink)
+        {
+            node.setAttribute("role", "button");
+            node.tabIndex = 0;
+        }
+        else
+            node.removeAttribute("tabindex");
     }
 
     _setNewCount(tags, count)
@@ -1031,7 +1054,7 @@ class TagSearchDropdownWidget extends widget
     // oldest, so we don't send many requests just because the user opened the search box.
     _checkOldCounts()
     {
-        let getTime = (tags) => this._newCounts.get(tags)?.checkedAt ?? 0;
+        let getTime = (tags) => Math.max(this._newCounts.get(tags)?.checkedAt ?? 0, failedChecks.get(tags) ?? 0);
         let collapsedGroups = SavedSearchTags.getCollapsedTagGroups();
         let searches = [...SavedSearchTags.getAllGroups()].
             filter(([group]) => group != null && !collapsedGroups.has(group)).
@@ -1071,9 +1094,12 @@ class TagSearchDropdownWidget extends widget
                     if(isStopped())
                         return;
 
-                    // Stop if something goes wrong, since the rest probably won't work either.
                     console.log(`Couldn't check ${tags}:`, e);
                     this._setNewCount(tags, oldCount);
+
+                    // Stop if something goes wrong, since the rest probably won't work either.  Try again the next
+                    // time the search box is opened, but not with this one first, in case it's the only problem.
+                    failedChecks.set(tags, Date.now());
                     if(!isAutomatic)
                         ppixiv.message.show(`Couldn't check for new works: ${e.message}`);
                     return;
@@ -1100,9 +1126,12 @@ class TagSearchDropdownWidget extends widget
         let { url, args, excludedTags } = getSearchRequest(searchUrl, { tags, page: 1, apiArgs: { order: "date_d" } });
         let result = await helpers.pixivRequest.getOrThrow(url, args, { signal: this.shutdownSignal });
 
-        // Muted works aren't interesting.
+        // Leave out works that are muted, or that won't be shown in the search.
+        let hideAi = ppixiv.settings.get("hide_ai_works");
+        let hideBookmarked = SavedSearchTags.getFilters(tags)?.["#hide-bookmarked"] == "1";
         let { data, lastPage } = getSearchResults(result, { excludedTags });
-        let illustIds = data.filter(({ id, userId, tags }) => id != null &&
+        let illustIds = data.filter(({ id, userId, tags, aiType, bookmarkData }) =>
+            id != null && !(hideAi && aiType == 2) && !(hideBookmarked && bookmarkData != null) &&
             !ppixiv.muting.isUserIdMuted(userId) && !ppixiv.muting.anyTagMuted(tags ?? [])).map(({ id }) => id);
 
         let { key, broaderKey } = getNewWorksKeys(searchUrl);
@@ -1146,6 +1175,10 @@ class TagSearchDropdownWidget extends widget
             section.classList.add("recents");
 
         section.groupName = groupName;
+
+        // Other sections can be collapsed.
+        if(!isAutocompleteHeader)
+            makeButtonFocusable(section);
 
         if(groupName == null)
             section.querySelector(".rename-group-button").hidden = true;
@@ -1206,7 +1239,7 @@ class TagSearchDropdownWidget extends widget
 
             // Set the new selection.
             let newEntry = allEntries[selectedIdx];
-            this.setSelection(newEntry.dataset.tag);
+            this._selectEntry(newEntry);
             this._chosenSearch = newEntry.dataset.tag;
 
             // selectionchange is fired async.  This doesn't make sense, since it makes it
@@ -1239,24 +1272,21 @@ class TagSearchDropdownWidget extends widget
         this.navigating = true;
 
         try {
-            // Clear the old selection.
-            let oldSelection = this._allResults.querySelector(".entry.selected");
-            if(oldSelection)
-                oldSelection.classList.remove("selected");
-
-            // Find the entry for the given search.
-            if(tags != null)
-            {
-                let entry = this.getEntryForTag(tags, { includeAutocomplete: true });
-                if(entry)
-                {
-                    entry.classList.add("selected");
-                    this._scrollEntryIntoView(entry);
-                }
-            }
+            this._selectEntry(tags != null? this.getEntryForTag(tags, { includeAutocomplete: true }):null);
         } finally {
             this.navigating = false;
         }
+    }
+
+    // Select an entry, or nothing if it's null.  A search can be in the list more than once.
+    _selectEntry(entry)
+    {
+        this._allResults.querySelector(".entry.selected")?.classList.remove("selected");
+        if(entry == null)
+            return;
+
+        entry.classList.add("selected");
+        this._scrollEntryIntoView(entry);
     }
 
     // If the current search is in the list, select it.
@@ -1360,6 +1390,7 @@ class TagSearchDropdownWidget extends widget
         this.savedPosition = null;
         savedPosition ??= {};
 
+        let restoreFocus = this._saveFocus();
         helpers.html.removeElements(this._inputDropdownContents);
 
         // Add autocompletes at the top.
@@ -1438,6 +1469,7 @@ class TagSearchDropdownWidget extends widget
             this.setSelection(savedSelection);       
 
         this._restoreSearchPosition(savedPosition);
+        restoreFocus();
 
         // We're populated now, so if we were hidden for initial loading, we can actually show
         // our contents if we have any.
@@ -1453,6 +1485,25 @@ class TagSearchDropdownWidget extends widget
             return;
 
         this._populateDropdownAbort.abort();
+    }
+
+    // If something in the list has the keyboard focus, return a function to focus it again after the list is
+    // recreated.
+    _saveFocus()
+    {
+        let focus = document.activeElement;
+        let row = this._inputDropdownContents.contains(focus)? focus.closest(".entry, .tag-section"):null;
+        if(row == null)
+            return () => { };
+
+        let getNodes = (row) => [row, ...getFocusableNodes(row)];
+        let idx = getNodes(row).indexOf(focus);
+        let isSection = row.classList.contains("tag-section");
+        return () => {
+            let newRow = isSection? this._getSectionHeaderForGroup(row.groupName):this.getEntryForTag(row.dataset.tag);
+            if(newRow != null)
+                (getNodes(newRow)[idx] ?? newRow).focus({ preventScroll: true });
+        };
     }
 
     // Save the current search position, to be restored with _restoreSearchPosition.

@@ -709,7 +709,7 @@ class UI extends Widget
     _getSavedState()
     {
         let tags = this.dataSource._searchTags?.trim();
-        let filters = getSearchFilters(this.dataSource.url, { defaultSort: ppixiv.settings.get("new_search_sort") });
+        let filters = getSearchFilters(this.dataSource.url);
         let isSaved = !!tags && SavedSearchTags.groupNameForTag(tags) != null;
         return { tags, filters, isSaved, isCurrent: isSaved && isSameFilters(SavedSearchTags.getFilters(tags), filters) };
     }

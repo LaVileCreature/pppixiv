@@ -347,6 +347,11 @@ test("filters of saved searches", (t) => {
     assert.deepEqual(settings.get("saved-search-filters"), { a: filters });
     assert.equal(SavedSearchTags.getFilters("constructor"), null);
 
+    // A recent search is added to the group it's supposed to be in, even if there are others after it.
+    SavedSearchTags.add("d");
+    SavedSearchTags.add("d", { group: "g1" });
+    assert.equal(SavedSearchTags.groupNameForTag("d"), "g1");
+
     // New ones are added to the last group that's open.
     assert.equal(SavedSearchTags.getDefaultGroup(), "g2");
     settings.set("collapsed-tag-groups", ["g2"]);

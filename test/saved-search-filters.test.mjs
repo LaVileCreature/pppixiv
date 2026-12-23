@@ -29,12 +29,8 @@ test("filters are saved and restored", () => {
     assert.deepEqual(getFilters("q=a&order=date#ppixiv?rank=day"), { order: "date" });
 });
 
-test("searches like new ones don't have any filters", () => {
-    assert.equal(getFilters("q=a&s_mode=tag&type=artwork&mode=all&order=date_d#ppixiv"), null);
-    assert.equal(getFilters("q=a#ppixiv?popsort=hybrid", { defaultSort: "hybrid" }), null);
-
-    // If the default is something else, the sort is kept.
-    assert.deepEqual(getFilters("q=a#ppixiv", { defaultSort: "hybrid" }), { order: "date_d" });
+test("the sort is always saved", () => {
+    assert.deepEqual(getFilters("q=a&s_mode=tag&type=artwork&mode=all&order=date_d#ppixiv"), { order: "date_d" });
     assert.deepEqual(getFilters("q=a#ppixiv?popsort=hybrid"), { "#popsort": "hybrid" });
     assert.deepEqual(getFilters("q=a&mode=safe#ppixiv"), { mode: "safe", order: "date_d" });
     assert.equal(getUrl({ mode: "safe", order: "date_d" }), "s_mode=tag&type=artwork&q=a+b&mode=safe#ppixiv");

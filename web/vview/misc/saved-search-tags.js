@@ -175,7 +175,7 @@ export default class SavedSearchTags
         else
         {
             // Find or create the group header for this group.
-            let [startIdx, endIdx] = this._findGroupRange(group);
+            let [startIdx, endIdx] = this._findGroupRange(group, { data: recentTags });
             if(startIdx == -1)
             {
                 console.log(`Created tag group: ${group}`);
