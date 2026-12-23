@@ -199,6 +199,7 @@ export default class UserCache extends EventTarget
             'name',
             'partial',
             'social',
+            'webpage',
             'commentHtml',
             // 'premium',
             // 'sketchLiveId',
