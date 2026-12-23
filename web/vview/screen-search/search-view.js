@@ -622,7 +622,10 @@ export default class SearchView extends Widget
         (async() => {
             // Delay briefly as a sanity check.
             await helpers.other.sleep(100);
-            this.loadDataSourcePage();
+
+            // Don't continue if the user left.
+            if(this.dataSource?.active)
+                this.loadDataSourcePage();
         })();
     }
 
@@ -1746,7 +1749,7 @@ export default class SearchView extends Widget
         let rows = window.innerHeight / thumbWidth;
         if(columns * rows > maxThumbs)
         {
-            columns = maxThumbs / rows;
+            columns = Math.max(Math.floor(maxThumbs / rows), 1);
             containerWidth = Math.floor(thumbWidth*columns + padding*(columns-1));
         }
 

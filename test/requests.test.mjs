@@ -60,6 +60,7 @@ test("a page that failed can be loaded again", async() => {
 
 test("a failed first page doesn't look like an empty search", async() => {
     let dataSource = new TestDataSource();
+    await dataSource.init();
     dataSource.errors.set(1, new Error("HTTP 500"));
     await dataSource.loadPage(1);
     assert.equal(dataSource.hasNoResults, false);
@@ -72,9 +73,11 @@ test("a failed first page doesn't look like an empty search", async() => {
 
 test("interrupted pages aren't errors", async() => {
     let dataSource = new TestDataSource();
+    await dataSource.init();
     dataSource.errors.set(1, new DOMException("Stopped", "AbortError"));
     assert.equal(await dataSource.loadPage(1), false);
     assert.equal(dataSource.failedPages.size, 0);
+    assert.equal(dataSource.hasNoResults, false);
     assert.equal(dataSource.isPageLoadedOrLoading(1), false);
 });
 

@@ -81,8 +81,9 @@ export default class DataSource extends EventTarget
     {
         this.active = true;
 
-        // If we're not returning to an earlier position, hide works that were bookmarked since last time.
-        if(helpers.args.location.state.scroll == null)
+        // If we're showing the start of the list, hide works that were bookmarked since last time.
+        let args = helpers.args.location;
+        if(args.state.scroll == null && (args.hash.get("view") ?? this.defaultScreen) == "search")
             this._bookmarkedMediaIds.clear();
 
         // If we were sorting by popularity, continue where we stopped.
@@ -353,7 +354,9 @@ export default class DataSource extends EventTarget
     // If true, "No Results" will be displayed.
     get hasNoResults()
     {
-        return this.idList.getFirstId() == null && !this.isAnyPageLoading && this.failedPages.size == 0;
+        // The first page isn't finished or failed if loading was interrupted.
+        return this.idList.getFirstId() == null && !this.isAnyPageLoading && this.failedPages.size == 0 &&
+            this.isPageFinished(this.initialPage);
     }
 
     // Return true if there are no results because we left them all out.

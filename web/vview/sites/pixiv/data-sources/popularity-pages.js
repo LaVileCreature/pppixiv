@@ -221,7 +221,14 @@ export default class PopularityPages
     }
 
     // Return true if we found works, but they were all left out because they're hidden.
-    get hidAllWorks() { return this._hidWorks && this._sort.finished && !this._sort.foundAnyWorks; }
+    get hidAllWorks()
+    {
+        if(!this._hidWorks || !this._sort.finished || this._works.length > 0)
+            return false;
+
+        // If there are works that aren't hidden, they don't have enough bookmarks.
+        return !this._sort.foundAnyWorks || this._sort.works.length > 0;
+    }
 
     // Return a page of sorted results.  If there aren't enough works for this page yet, wait for them.
     // The last page isn't empty until everything is sorted.
