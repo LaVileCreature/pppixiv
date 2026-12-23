@@ -246,13 +246,20 @@ export default class PopularityIndexDialog extends DialogWidget
             return;
 
         // Don't create it twice if the button is clicked again.
-        let { index, totals } = this._estimate;
+        let estimate = this._estimate, { index, totals } = estimate;
+        let { signal } = this._estimateAbort;
         this._estimate = null;
         this._showEstimate("Added below.");
         try {
             await ppixiv.popularityIndexes.add(index, { totals });
         } catch(e) {
             console.error("Couldn't add a popularity index:", e);
+
+            // Let the user try again, unless they've changed something since.
+            if(signal.aborted)
+                return;
+
+            this._estimate = estimate;
             this._showEstimate(`Couldn't create the index: ${e.message ?? e}`, { error: true });
             return;
         }
