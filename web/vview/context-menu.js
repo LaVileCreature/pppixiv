@@ -1116,7 +1116,7 @@ export default class ContextMenu extends Widget
         if(this._isZoomUiEnabled)
         {
             // Ctrl-0 toggles zoom, similar to the browser Ctrl-0 reset zoom hotkey.
-            if(e.code == "Digit0" && e.ctrlKey)
+            if(e.code == "Digit0" && helpers.isCtrlPressed(e))
             {
                 e.preventDefault();
                 e.stopImmediatePropagation();

@@ -1,8 +1,8 @@
 // Most of our buttons aren't <button>s, so browsers don't let the user tab to them or press them with the
 // keyboard.  This handles that for all of them.
 
-const buttonSelector = ".box-link, .icon-button, .right-side-button, .edit-button";
-const focusableSelector = "a[href], button, input, select, textarea, [tabindex='0'], [tabindex='1']";
+const buttonSelector = ".box-link, .icon-button, .right-side-button, .edit-button, .check-group-button, .group-suggestions-button";
+const focusableSelector = "a[href], button, input, select, textarea, [contenteditable], [tabindex='0'], [tabindex='1']";
 
 // Return true if node only has icons in it.  Icon fonts have text, but it's the name of the icon.
 function isIconOnly(node)

@@ -1,6 +1,7 @@
 // Inputs for search filter dropdowns, for values that aren't in their lists.
 
 import Widget from '/vview/widgets/widget.js';
+import { DropdownBoxOpener } from '/vview/widgets/dropdown.js';
 import { helpers } from '/vview/misc/helpers.js';
 
 class CustomFilterWidget extends Widget
@@ -22,7 +23,18 @@ class CustomFilterWidget extends Widget
 
         this._dataSource = dataSource;
         for(let input of this.root.querySelectorAll("input"))
+        {
             helpers.inputHandler(input, () => this._apply());
+
+            // Global hotkeys ignore inputs, so close the dropdown ourself.
+            input.addEventListener("keydown", (e) => {
+                if(e.key == "Escape" && !helpers.isComposing(e) && DropdownBoxOpener.closeTopmost())
+                {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+            });
+        }
         this.querySelector(".apply-button").addEventListener("click", () => this._apply());
     }
 

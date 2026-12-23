@@ -80,6 +80,8 @@ export default class Tooltips
         if(!text || !this._target.checkVisibility())
             return;
 
+        // Measure this at the edge of the window, since text wraps if there isn't enough space beside it.
+        this._node.style.left = this._node.style.top = "0";
         this._node.textContent = text;
         this._node.hidden = false;
 

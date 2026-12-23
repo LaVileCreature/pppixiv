@@ -647,14 +647,16 @@ export class helpers
     // Add a basic event handler for an input:
     //
     // - When enter is pressed, submit will be called.
-    // - Event propagation will be stopped, so global hotkeys don't trigger.
+    // - Event propagation will be stopped, so global hotkeys don't trigger.  Escape isn't stopped, so it can
+    //   close the dialog the input is in.
     //
     // Note that other event handlers on the input will still be called.
     static inputHandler(input, submit)
     {
         input.addEventListener("keydown", function(e) {
             // Always stopPropagation, so inputs aren't handled by main input handling.
-            e.stopPropagation();
+            if(e.key != "Escape")
+                e.stopPropagation();
 
             // Note that we need to use e.key here and not e.code.  For enter presses
             // that are IME confirmations, e.code is still "Enter", but e.key is "Process",
@@ -1317,6 +1319,12 @@ export class OpenWidgets extends EventTarget
     get empty()
     {
         return this._openWidgets.size == 0;
+    }
+
+    // Return the most recently opened widget that matches a filter, or null.
+    findLatest(filter)
+    {
+        return [...this._openWidgets].findLast(filter) ?? null;
     }
 
     // A shortcut to add or remove a widget.

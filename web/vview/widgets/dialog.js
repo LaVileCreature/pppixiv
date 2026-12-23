@@ -346,10 +346,22 @@ export default class DialogWidget extends Widget
     // This can be overridden by the implementation.
     _handleKeydown(e)
     {
-        if(this.allowClose && e.key == "Escape")
+        if(e.key == "Escape")
         {
-            this.visible = false;
-            return true;
+            // If a menu inside this dialog is open, close it first.
+            let menu = OpenWidgets.singleton.findLatest((widget) =>
+                !(widget instanceof DialogWidget) && widget.visible && this.isAncestorOf(widget));
+            if(menu != null)
+            {
+                menu.visible = false;
+                return true;
+            }
+
+            if(this.allowClose)
+            {
+                this.visible = false;
+                return true;
+            }
         }
 
         return false;

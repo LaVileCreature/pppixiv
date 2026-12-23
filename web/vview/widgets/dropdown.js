@@ -235,8 +235,9 @@ export class DropdownBoxOpener extends Actor
 
             if(this._dropdown)
             {
-                // Don't lose the focus if it's inside the dropdown.
-                if(this._dropdown.root.contains(document.activeElement))
+                // Don't lose the focus if it's inside the dropdown.  Don't do this for inputs, since focusing the
+                // search box opens it again.
+                if(this._dropdown.root.contains(document.activeElement) && !this.button.matches("input"))
                     this.button.focus({ preventScroll: true });
 
                 this._dropdown.shutdown();
@@ -418,16 +419,32 @@ export class DropdownMenuOpener extends DropdownBoxOpener
         // If this was opened with the keyboard, move to the selected item.  Do this after the contents are
         // initialized, since they aren't hidden until then.
         if(KeyboardFocus.active)
-        {
-            helpers.other.defer(() => {
-                if(!this.visible)
-                    return;
+            helpers.other.defer(() => this._focusSelected());
+    }
 
-                let nodes = getFocusableNodes(this.dropdown.root);
-                let node = nodes.find((node) => node.matches(".selected")) ?? nodes[0];
-                node?.focus();
-            });
-        }
+    _focusSelected()
+    {
+        let { dropdown } = this;
+        if(dropdown == null)
+            return;
+
+        let focus = () => {
+            let nodes = getFocusableNodes(dropdown.root);
+            let node = nodes.find((node) => node.matches(".selected")) ?? nodes[0];
+            node?.focus();
+            return node != null;
+        };
+        if(focus())
+            return;
+
+        // Lists of tags are empty until their translations are loaded.  Wait for them, unless the user does
+        // something else first.
+        let observer = new MutationObserver(() => {
+            if(this.dropdown != dropdown || document.activeElement != this.button || focus())
+                observer.disconnect();
+        });
+        observer.observe(dropdown.root, { childList: true, subtree: true });
+        dropdown.shutdownSignal.addEventListener("abort", () => observer.disconnect());
     }
 
     // Set the text and highlight on button based on the contents of the box.
