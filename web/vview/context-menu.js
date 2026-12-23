@@ -415,6 +415,9 @@ export default class ContextMenu extends Widget
         this._keptOpen = true;
         this._openedByPress = null;
         this._hideOnOutsideClicks();
+
+        // Move the menu if it's partly off screen.
+        this.setCurrentPosition();
     }
 
     _hideOnOutsideClicks()
@@ -594,14 +597,15 @@ export default class ContextMenu extends Widget
     {
         let { x, y } = this.popupPosition;
 
-        if(this._currentViewer == null)
+        if(this._currentViewer == null || this._keptOpen)
         {
             // If we can't zoom, adjust the popup position so it doesn't go over the right and
             // bottom of the screen, with a bit of padding so we're not flush with the edge and
             // so the popup text is visible.
             //
             // If zooming is enabled (we're viewing an image), always align to the same place,
-            // so the cursor is always over the zoom toggle button.
+            // so the cursor is always over the zoom toggle button.  This doesn't matter if the
+            // menu stays open, since the user will move to other buttons.
             let windowWidth = window.innerWidth - 4;
             let windowHeight = window.innerHeight - 20;
             x = helpers.math.clamp(x, 0, windowWidth - this.displayedMenu.offsetWidth);
