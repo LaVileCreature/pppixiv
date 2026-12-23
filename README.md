@@ -1,16 +1,33 @@
-# ppixiv (popsort)
+# pppixiv
 
-This is a modified version of [ppixiv](https://github.com/ppixiv/ppixiv), a userscript that replaces
-Pixiv's interface with a better image viewer. ppixiv is made by its
-[original authors](https://github.com/ppixiv/ppixiv/graphs/contributors), and this repository keeps
-their full history. This version isn't affiliated with them, so please don't report its bugs to them.
+A userscript that replaces [Pixiv](https://www.pixiv.net)'s interface with a faster, better image viewer. It can
+sort works by popularity without Pixiv Premium.
 
-It's based on ppixiv r258, without VView, the original's Windows app for viewing local files. The original
-readme is in [docs/ppixiv-readme.md](docs/ppixiv-readme.md).
+It's a fork of [ppixiv](https://github.com/ppixiv/ppixiv), with many more features. See
+[what's different](#whats-different-from-ppixiv).
 
-## What's different
+## Install
 
-Finding works:
+1. Install a userscript manager, such as [Violentmonkey](https://violentmonkey.github.io/) or
+   [Tampermonkey](https://www.tampermonkey.net/).
+2. **[Install pppixiv](https://github.com/LaVileCreature/pppixiv/releases/latest/download/pppixiv.user.js)**, and
+   confirm in the script manager.
+3. Open or reload [Pixiv](https://www.pixiv.net).
+
+The script manager updates it by itself when there's a new version.
+
+- **If nothing changes on Pixiv,** the script manager may not be allowed to run scripts yet. In Chrome, open the
+  extension's details and turn on **Allow User Scripts**.
+- **If you use the original ppixiv,** disable it first, since only one of them can run at a time. Your settings and
+  saved searches are kept.
+- It's only been tested with Violentmonkey in Chrome. The original also supports Firefox, Safari and phones, but
+  this version hasn't been tested there.
+
+Click the Pixiv icon on any page to go back to Pixiv's own interface, and the Pp icon in the corner to return.
+
+## What's different from ppixiv
+
+### Finding works
 
 - **Popular:** sorts a search by bookmark count without Pixiv Premium. Results show right away and are
   sorted again as more bookmark counts come in. It also works without any tag, on artist pages, in
@@ -30,7 +47,9 @@ Finding works:
 - **+** and **−** on tags add them to the current search or exclude them.
 - AI-generated and muted works can be hidden completely.
 
-Viewing works:
+[How the popularity sort works](docs/popsort.md), and what it can miss.
+
+### Viewing works
 
 - Thumbnails show the title and artist under the cursor, and the number of bookmarks if it's already known.
 - The right-click menu stays open after a quick click. It still works by holding the button.
@@ -39,7 +58,7 @@ Viewing works:
 - Saving shows its progress, retries failed pages and reports errors.
 - Searches, works, artists and images that fail to load show the error and can be retried.
 
-Speed:
+### Speed
 
 - Images show Pixiv's 1200px version while the original loads. Every page of a manga post loads at 1200px
   before any original. Only the originals of nearby pages are preloaded by default, which can be changed in
@@ -54,20 +73,44 @@ Speed:
 
 There are also many fixes to bookmarks, following, muting, slideshows, linked tabs and saved searches.
 
-The sorts are in the Sort menu of each list. See [docs/popsort.md](docs/popsort.md) for how they work and what
-they can miss.
+VView, the original's Windows app for viewing local files, isn't included.
+
+## Features from ppixiv
+
+- Endless search results, an uncluttered image view and a dark theme.
+- Zoom, pan and fullscreen, with better scaling for pixel art.
+- Like, bookmark, edit bookmark tags and follow with one click or a shortcut.
+- Slideshows, and automatic panning.
+- Seek, pause and step through animations (ugoira).
+- Download animations as MKV and manga posts as ZIP.
+- Translate the text in images with [Cotrans](https://cotrans.touhou.ai/). This is off unless you turn it on for a
+  work, and sends its images there.
+- Works on searches, artists, bookmarks, Following, rankings, recommendations and similar works.
 
 ## Building
 
-The version number comes from the original project's release tags, so fetch those first:
+This needs Python 3 and git. Sass and esbuild are downloaded the first time.
 
 ```
-git fetch https://github.com/ppixiv/ppixiv --tags
+git clone https://github.com/LaVileCreature/pppixiv
+cd pppixiv
 python -m vview.build.build_ppixiv
 ```
 
-Then install `output/ppixiv-main.user.js` in a userscript manager. It's only been tested with
-Violentmonkey in Chrome. It has its own name, so it's installed separately from the original script.
-Disable the original while using this one.
+Then install `output/pppixiv.user.js`. Run the tests with `node --test test/*.mjs`.
 
-Run the tests with `node --test test/*.mjs`.
+The version number comes from the newest `r` tag. To release a version, commit everything, build, and attach both
+files to a new GitHub release:
+
+```
+gh release create v259.100 output/pppixiv.user.js output/pppixiv.meta.js
+```
+
+## Credits and license
+
+ppixiv is made by its [original authors](https://github.com/ppixiv/ppixiv/graphs/contributors), and this repository
+keeps their full history. This fork isn't affiliated with them or with Pixiv, so please don't report its bugs to
+them.
+
+The original is in the public domain, except for portions under the MIT and BSD licenses, which are listed in the
+source.
