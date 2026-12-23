@@ -106,6 +106,22 @@ export default class KeyStorage
         });        
     }
 
+    // Run func, which changes store, and wait until the changes are really saved.  If there's no space left,
+    // requests can succeed and be lost at the end of the transaction.
+    static async _saveChanges(store, func)
+    {
+        let { transaction } = store;
+        let saved = new Promise((resolve, reject) => {
+            transaction.addEventListener("complete", () => resolve());
+            transaction.addEventListener("abort", () => reject(transaction.error ?? new Error("Couldn't save data")));
+        });
+
+        // If func fails, we'll throw its error instead.
+        saved.catch(() => { });
+        await func(store);
+        await saved;
+    }
+
     static asyncStoreGet(store, key)
     {
         return new Promise((resolve, reject) => {
@@ -146,17 +162,14 @@ export default class KeyStorage
     
     async set(key, value)
     {
-        return await this.dbOp(async (db) => {
-            return KeyStorage.asyncStoreSet(this.getStore(db), key, value);
-        });
+        return await this.dbOp((db) =>
+            KeyStorage._saveChanges(this.getStore(db), (store) => KeyStorage.asyncStoreSet(store, key, value)));
     }
 
     // Given a dictionary, set all key/value pairs.
     async multiSet(data, { overwrite=true }={})
     {
-        return await this.dbOp(async (db) => {
-            let store = this.getStore(db);
-
+        return await this.dbOp((db) => KeyStorage._saveChanges(this.getStore(db), async(store) => {
             async function setKey(key, value)
             {
                 if(!overwrite)
@@ -178,7 +191,7 @@ export default class KeyStorage
                 promises.push(setKey(key, value));
     
             await Promise.all(promises);
-        });
+        }));
     }
 
     async multiSetValues(data)

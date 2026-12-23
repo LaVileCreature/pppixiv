@@ -103,8 +103,12 @@ export default class TagTranslations
                 this._cache.set(tag.tag, translation.en);
         }
 
-        // Batch write:
-        await this._db.multiSet(data, { overwrite });
+        // Batch write.  Translations are still used if they can't be saved.
+        try {
+            await this._db.multiSet(data, { overwrite });
+        } catch(e) {
+            console.log("Couldn't save translations:", e);
+        }
     }
 
     async getTagInfo(tags)
