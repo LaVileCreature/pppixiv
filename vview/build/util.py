@@ -1,4 +1,4 @@
-# Helpers used by build_ppixiv and build_vview.
+# Helpers used by build_ppixiv.
 
 import os, sys, urllib, tempfile, subprocess, shutil, gzip, contextlib, platform
 from pathlib import Path

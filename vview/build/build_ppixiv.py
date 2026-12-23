@@ -1,16 +1,9 @@
-import argparse, base64, collections, mimetypes, json, os, random, re, sys, string, subprocess, tempfile
+import base64, json, os, random, re, string, subprocess, tempfile
 import urllib.parse
 from . import util
 from pathlib import Path
-from pprint import pprint
 
-# This builds a user script that imports each filename directly from the build
-# tree.  This can be used during development: you can edit files and refresh a
-# page without having to build the script or install it.
-
-mimetypes.add_type('application/javascript', '.js')
-mimetypes.add_type('text/scss', '.scss')
-mimetypes.add_type('application/x-font-woff', '.woff')
+# This builds the user script, output/ppixiv-main.user.js.
 
 def _root_path():
     return Path(os.getcwd())
@@ -66,20 +59,14 @@ class Build(object):
 
     @classmethod
     def build(cls):
-        parser = argparse.ArgumentParser()
-        parser.add_argument('--url', '-u', action='store', default=None, help='Location of the debug server for ppixiv-debug')
-        args = parser.parse_args()
-
         print(f'Version: {get_git_tag()}')
         os.makedirs('output', exist_ok=True)
 
-        # Before building, download dart-sass and esbuild if needed.  This lets the ppixiv
-        # build work if vview isn't being used.
+        # Before building, download dart-sass and esbuild if needed.
         Build._download_sass()
         Build._download_esbuild()
 
-        build = cls()
-        build.build_with_settings(debug_server_url=args.url)
+        cls().build_release()
 
     @classmethod
     def _download_sass(cls):
@@ -97,10 +84,6 @@ class Build(object):
         output_dir = _root_path() / 'bin' / 'esbuild'
         util.download_esbuild(output_dir)
 
-    def build_with_settings(self, *, debug_server_url=None):
-        self.build_release()
-        self.build_debug(debug_server_url)
-
     def build_release(self):
         """
         Build output/ppixiv-main.user.js, which is the whole script.
@@ -112,73 +95,6 @@ class Build(object):
         with open(output_file, 'w+b') as f:
             f.write(data.encode('utf-8'))
 
-    def build_debug(self, debug_server_url=None):
-        if debug_server_url is None:
-            debug_server_url = 'http://localhost:8235'
-
-        output_file = 'output/ppixiv-debug.user.js'
-        print('Building: %s' % output_file)
-
-        result = self.build_header(version_name='testing', version_suffix='(testing)')
-        result.append(f'// ==/UserScript==')
-
-        # Add the loading code for debug builds, which just runs bootstrap_native.js.
-        result.append('''
-// Load and run the bootstrap script.  Note that we don't do this with @require, since TamperMonkey caches
-// requires overly aggressively, ignoring server cache headers.  Use sync XHR so we don't allow the site
-// to continue loading while we're setting up, to try to mimic the regular environment as closely as possible.
-(() => {
-    // If this is an iframe, don't do anything.
-    if(window.top != window.self)
-        return;
-
-    let rootUrl = %(url)s;
-
-    let bundleUrl = new URL("/vview/app-bundle.js", rootUrl);
-    let xhr = new XMLHttpRequest();
-    xhr.open("GET", bundleUrl, false);
-    xhr.send();
-    let bundle = xhr.response;
-
-    if(xhr.status < 200 || xhr.status >= 400)
-    {
-        console.log("ppixiv: error loading app bundle");
-        return;
-    }
-
-    xhr = new XMLHttpRequest();
-    xhr.open("GET", `${rootUrl}/vview/startup/bootstrap.js`, false);
-    xhr.send();
-    let bootstrap = xhr.responseText;
-
-    if(xhr.status < 200 || xhr.status >= 400)
-    {
-        console.log("ppixiv: error loading bootstrap.js");
-        return;
-    }
-
-    let startup = eval(xhr.responseText);
-    startup({bundle});
-})();
-        ''' % { 'url': json.dumps(debug_server_url) })
-
-        lines = '\n'.join(result) + '\n'
-
-        with open(output_file, 'w+t', encoding='utf-8', newline='\n') as f:
-            f.write(lines)
-
-    def get_resource_list(self):
-        results = collections.OrderedDict()
-        resource_path = Path('web/resources')
-        files = list(resource_path.glob('**/*'))
-        files.sort()
-        for path in files:
-            path = Path(path)
-            name = path.relative_to(resource_path)
-            results['resources/' + name.as_posix()] = path
-
-        return results
-
     def _make_temp_path(self):
         """
         Create a reasonably unique filename for a temporary file.
@@ -189,26 +105,6 @@ class Build(object):
         fn = ''.join(random.choice(string.ascii_lowercase) for _ in range(10))
         return Path(tempfile.gettempdir()) / ('vview-' + fn)
 
-    def get_build_timestamp(self):
-        """
-        Return the newest timestamp of any file in the web part of the source tree.
-
-        This is treated as the timestamp for the output bundle and used for HTTP caching.
-        """
-        root = _root_path() / 'web'
-        newest_mtime = 0
-        for path in root.rglob('*'):
-            try:
-                if not path.is_file():
-                    continue
-            except OSError:
-                # Windows links cause is_file() to throw an error for some reason.
-                continue
-
-            mtime = path.stat().st_mtime
-            newest_mtime = max(mtime, newest_mtime)
-        return int(newest_mtime)
-        
     def build_css(self, path):
         # The file:/// path containing local source.  This is only used to find paths inside the source
         # map.  Don't put it in the output, since it can contain the name of the user building this.
@@ -237,8 +133,6 @@ class Build(object):
                 str(output_css),
             ], capture_output=True)
         except FileNotFoundError as e:
-            # If dart-sass doesn't exist in bin/dart-sass, it probably hasn't been downloaded.  Run
-            # vview.build.build_vview first at least once to download it.
             raise Exception(f'dart-sass not found in {dart_path}') from None
 
         if result.returncode:
@@ -307,17 +201,11 @@ class Build(object):
 
         return data
 
-    def build_header(self, *, version_name, version_suffix=None):
+    def build_header(self, *, version_name):
         result = []
         with open('web/vview/startup/header.js', 'rt', encoding='utf-8') as input_file:
             for line in input_file.readlines():
-                line = line.strip()
-
-                # Change the name of the testing script so it can be distinguished in the script dropdown.
-                if line.startswith('// @name ') and version_suffix:
-                    line += f' {version_suffix}'
-
-                result.append(line)
+                result.append(line.strip())
 
         # Add @version.
         result.append('// @version     %s' % version_name)
@@ -403,13 +291,9 @@ class Build(object):
 
         return '\n'.join(script)
 
-    def build_bundle(self, *, get_sourcemap=False):
+    def build_bundle(self):
         """
-        Build the app bundle and source map.
-
-        If get_sourcemap is true, return the contents of the source map, otherwise the
-        bundle.  If both are needed we'll build twice, but esbuild is fast enough that
-        it's not worth optimizing around this.
+        Build and return the app bundle.
         """
         # Make sure generated CSS files are up to date.  esbuild will pull these in
         # via the tsconfig.json redirect.
@@ -419,17 +303,13 @@ class Build(object):
 
         esbuild_path = _root_path() / 'bin' / 'esbuild/esbuild'
         output_file_js = self._make_temp_path()
-        output_file_map = output_file_js.with_suffix('.map')
         try:
             result = subprocess.run([
                 esbuild_path,
                 'web/vview/app-startup.js',
                 '--bundle',
                 f'--outfile={output_file_js}',
-                '--sourcemap',
-                '--source-root=web',
                 f'--define:VVIEW_VERSION={json.dumps(get_git_tag())}',
-                '--sourcemap=external',
                 '--log-level=error',
                 '--charset=utf8',
                 '--loader:.png=binary',
@@ -440,15 +320,13 @@ class Build(object):
             ])
 
         except FileNotFoundError as e:
-            # If dart-sass doesn't exist in bin/dart-sass, it probably hasn't been downloaded.  Run
-            # vview.build.build_vview first at least once to download it.
             raise Exception(f'esbuild not found in {esbuild_path}') from None
 
         if result.returncode != 0:
             raise BuildError(f'Error building app bundle')
         
-        result_file = output_file_map if get_sourcemap else output_file_js
-        script = result_file.open('rt').read()
+        script = output_file_js.read_text(encoding='utf-8')
+        output_file_js.unlink()
         return script
 
     def build_output(self):

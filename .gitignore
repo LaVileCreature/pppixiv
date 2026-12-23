@@ -6,4 +6,3 @@ unused
 bin
 notes
 **/__pycache__
-**/*.vcxproj.user
