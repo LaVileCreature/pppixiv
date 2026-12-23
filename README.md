@@ -125,5 +125,5 @@ them.
 
 All changes made in this fork are under the [MIT license](LICENSE).
 
-The original ppixiv is in the public domain, except for portions under the MIT and BSD licenses, which are listed in the
-source.
+The original ppixiv is in the public domain, except for a few parts by other people. They're listed in
+[docs/third-party.txt](docs/third-party.txt), with their licenses.

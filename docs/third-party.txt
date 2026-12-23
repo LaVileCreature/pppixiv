@@ -1,0 +1,20 @@
+These parts of the script were made by other people.
+
+Under the MIT license:
+
+- web/vview/util/struct.js
+  Copyright (c) 2016 Aksel Jensen (TheRealAksel at github)
+  https://github.com/lyngklip/structjs
+
+- web/vview/util/crc32.js, from pako
+  Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn
+  https://github.com/nodeca/pako
+
+- web/vview/widgets/zip-image-player.js, from zip_player
+  Copyright (c) 2014 Pixiv Inc.
+  https://github.com/pixiv/zip_player
+
+Based on an example by Wilson Page:
+
+- web/vview/misc/key-storage.js
+  https://gist.github.com/wilsonpage/01d2eb139959c79e0d9a

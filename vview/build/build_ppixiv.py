@@ -340,8 +340,25 @@ class Build(object):
         output_file_js.unlink()
         return script
 
+    def build_license_comment(self):
+        """
+        Return a comment with the licenses of everything in the script.  esbuild removes the comments
+        that have them in the source.
+        """
+        third_party = Path('docs/third-party.txt').read_text(encoding='utf-8')
+        mit_license = Path('LICENSE').read_text(encoding='utf-8')
+        text = f'''
+The changes made in pppixiv are under the MIT license, which is at the end of this comment.  The
+original ppixiv is in the public domain, except for the parts listed here.
+
+{third_party}
+{mit_license}'''
+        assert '*/' not in text
+        return f'/*{text}*/\n'
+
     def build_output(self, header):
         result = list(header)
+        result.append(self.build_license_comment())
 
         # Encapsulate the script.
         result.append('(function() {\n')
