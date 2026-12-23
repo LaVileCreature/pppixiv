@@ -243,14 +243,15 @@ export default class SearchView extends Widget
         // This caches the results of isMediaIdExpanded.
         this._mediaIdExpandedCache = null;
 
-        // Only the width affects the layout.  The height of thumbnailBox changes whenever we add thumbnails.
+        // The height of thumbnailBox changes whenever we add thumbnails, so only check its width.  The height of
+        // the window only matters if it changes how many columns we show.
         let widths = new Map();
         let resizeObserver = new ResizeObserver((entries) => {
             let changed = entries.filter(({ target, contentRect }) => widths.get(target) != contentRect.width);
             for(let { target, contentRect } of changed)
                 widths.set(target, contentRect.width);
 
-            if(changed.length > 0)
+            if(changed.length > 0 || this.makeThumbnailSizingStyle().containerWidth != this.sizingStyle?.containerWidth)
                 this.refreshImages({cause: "resize"});
         });
         resizeObserver.observe(this.scrollContainer);
@@ -573,12 +574,12 @@ export default class SearchView extends Widget
         if(loadPage == null)
         {
             this._refreshLoadStatus();
+            this._refreshNoResults();
             return;
         }
 
         // Hide "no results" if it's shown while we load data.
-        let noResults = this.root.querySelector(".no-results");
-        noResults.hidden = true;
+        this.root.querySelector(".no-results").hidden = true;
 
         // Clear any previous error while we try again.
         let loadPromise = this.dataSource.loadPage(loadPage, { cause });
@@ -614,15 +615,7 @@ export default class SearchView extends Widget
         if(!this._setDataSourceRunner.isRunning)
             this.refreshImages({cause: "data-source-updated"});
 
-        // If we have no IDs and nothing is loading, the data source is empty (no results).
-        if(this.dataSource?.hasNoResults)
-        {
-            let { urlWithoutFilters } = this.dataSource;
-            noResults.querySelector(".message").innerText = urlWithoutFilters? "No results with these filters":"No results";
-            noResults.querySelector(".reset-filters").hidden = urlWithoutFilters == null;
-            noResults.querySelector(".reset-filters").href = urlWithoutFilters ?? "";
-            noResults.hidden = false;
-        }
+        this._refreshNoResults();
 
         // See if there's another page we want to load.  This is async, since the current
         // loadDataSourcePage call should complete as soon as we've loaded a single page.
@@ -631,6 +624,29 @@ export default class SearchView extends Widget
             await helpers.other.sleep(100);
             this.loadDataSourcePage();
         })();
+    }
+
+    // If we have no IDs and nothing is loading, the data source is empty (no results).
+    _refreshNoResults()
+    {
+        let noResults = this.root.querySelector(".no-results");
+        noResults.hidden = !this.dataSource?.hasNoResults;
+        if(noResults.hidden)
+            return;
+
+        let { urlWithoutFilters, hidAllResults } = this.dataSource;
+        noResults.querySelector(".message").innerText =
+            hidAllResults? `All results are ${this._hiddenReason}`:
+            urlWithoutFilters? "No results with these filters":
+            "No results";
+        noResults.querySelector(".reset-filters").hidden = urlWithoutFilters == null;
+        noResults.querySelector(".reset-filters").href = urlWithoutFilters ?? "";
+    }
+
+    // Why results aren't shown, for messages.
+    get _hiddenReason()
+    {
+        return this.dataSource?.hidesBookmarked? "hidden or already bookmarked":"hidden by your settings";
     }
 
     _setShowLoading(value)
@@ -644,7 +660,7 @@ export default class SearchView extends Widget
     {
         let message = null, button = null;
         let error = this.dataSource?.failedPages.values().next().value;
-        let hiddenReason = this.dataSource?.hidesBookmarked? "hidden or already bookmarked":"hidden by your settings";
+        let hiddenReason = this._hiddenReason;
         if(this._showLoading)
             message = "Loading...";
         else if(error != null)
@@ -700,7 +716,7 @@ export default class SearchView extends Widget
             hiddenPages++;
         }
 
-        if(hiddenPages == 0)
+        if(hiddenPages == 0 && next)
             this._maxHiddenPages = 3;
 
         if(!this.dataSource.canLoadPage(page) || this.dataSource.isPageFinished(page) || this.dataSource.failedPages.has(page))
