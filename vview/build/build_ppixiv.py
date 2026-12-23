@@ -60,8 +60,9 @@ def to_javascript_string(s):
     return '`%s`' % escaped
 
 class Build(object):
-    # Source maps will point to here:
-    github_root = 'https://raw.githubusercontent.com/ppixiv/ppixiv/'
+    # Source maps will point to here.  This isn't a real URL, it's just how files are listed in the
+    # browser's developer tools.
+    source_root = 'ppixiv:///web'
 
     # Info for deployment.  If you're just building locally, these won't be used.
     deploy_s3_bucket = 'ppixiv'
@@ -379,20 +380,9 @@ class Build(object):
         return int(newest_mtime)
         
     def build_css(self, path):
-        # Return the file:/// path containing local source.
-        #
-        # This is only used for development builds.
+        # The file:/// path containing local source.  This is only used to find paths inside the source
+        # map.  Don't put it in the output, since it can contain the name of the user building this.
         local_root_url = (_root_path() / 'web').as_uri()
-
-        # Return the URL to the top of the source tree, which source maps point to.
-        #
-        # This is used in used in sourceURL, and the URLs source maps point to.  In development,
-        # this is a file: URL pointing to the local source tree.  For releases, this points to
-        # the tag on GitHub for this release.
-        if self.is_release:
-            embed_source_root = self.github_root + self.git_tag
-        else:
-            embed_source_root = local_root_url
 
         path = path.resolve()
 
@@ -448,7 +438,7 @@ class Build(object):
         #
         # file:///c:/files/ppixiv/web/resources/main.scss
         #
-        # Map these so they're relative to the root, and set sourceRoot to embed_source_root.
+        # Map these so they're relative to the root, and set sourceRoot to source_root.
         source_map = json.loads(source_map)
         expected_wrong_url = local_root_url
         if not expected_wrong_url.endswith('/'):
@@ -464,7 +454,7 @@ class Build(object):
             return url[len(expected_wrong_url):]
         
         source_map['sources'] = [fix_url(url) for url in source_map['sources']]
-        source_map['sourceRoot'] = embed_source_root
+        source_map['sourceRoot'] = self.source_root
 
         # Fix the filename, so it doesn't contain the temporary filename.
         source_map['file'] = Path(path).relative_to(_root_path()).as_posix()
