@@ -1,4 +1,4 @@
-import argparse, base64, collections, errno, hashlib, mimetypes, json, os, random, re, sys, string, subprocess, tempfile
+import argparse, base64, collections, mimetypes, json, os, random, re, sys, string, subprocess, tempfile
 import urllib.parse
 from . import util
 from pathlib import Path
@@ -64,60 +64,22 @@ class Build(object):
     # browser's developer tools.
     source_root = 'ppixiv:///web'
 
-    # Info for deployment.  If you're just building locally, these won't be used.
-    deploy_s3_bucket = 'ppixiv'
-    distribution_root = f'https://ppixiv.org'
-
     @classmethod
     def build(cls):
         parser = argparse.ArgumentParser()
-        parser.add_argument('--deploy', '-d', action='store_true', default=False, help='Deploy a release version')
-        parser.add_argument('--latest', '-l', action='store_true', default=False, help='Point latest at this version')
         parser.add_argument('--url', '-u', action='store', default=None, help='Location of the debug server for ppixiv-debug')
         args = parser.parse_args()
 
-        # This is a release if it has a tag and the working copy is clean.
-        result = subprocess.run(['git', 'describe', '--tags', '--match=r*', '--exact-match'], capture_output=True)
-        is_tagged = result.returncode == 0
-
-        result = subprocess.run(['git', 'status', '--porcelain', '--untracked-files=no'], capture_output=True)
-        is_clean = len(result.stdout) == 0
-
-        is_release = is_tagged and is_clean
-
-        if len(sys.argv) > 1 and sys.argv[1] == '--release':
-            is_release = True
-
-        if is_release:
-            git_tag = get_git_tag()
-        else:
-            git_tag = None
-
-        if is_release:
-            print('Release build: %s' % git_tag)
-        else:
-            reason = []
-            if not is_clean:
-                reason.append('working copy dirty')
-            if not is_tagged:
-                reason.append('no tag')
-            print('Development build: %s' % ', '.join(reason))
-
-        try:
-            os.makedirs('output')
-        except OSError as e:
-            # Why is os.makedirs "create all directories, but explode if the last one already
-            # exists"?
-            if e.errno != errno.EEXIST:
-                raise
+        print(f'Version: {get_git_tag()}')
+        os.makedirs('output', exist_ok=True)
 
         # Before building, download dart-sass and esbuild if needed.  This lets the ppixiv
         # build work if vview isn't being used.
         Build._download_sass()
         Build._download_esbuild()
 
-        build = cls(is_release=is_release, git_tag=git_tag)
-        build.build_with_settings(deploy=args.deploy, latest=args.latest, debug_server_url=args.url)
+        build = cls()
+        build.build_with_settings(debug_server_url=args.url)
 
     @classmethod
     def _download_sass(cls):
@@ -135,127 +97,20 @@ class Build(object):
         output_dir = _root_path() / 'bin' / 'esbuild'
         util.download_esbuild(output_dir)
 
-    def __init__(self, *, is_release=False, git_tag='devel'):
-        self.is_release = is_release
-        self.git_tag = git_tag
-        self.distribution_url = f'{self.distribution_root}/builds/{get_git_tag()}'
-
-    def build_with_settings(self, *, deploy=False, latest=False, debug_server_url=None):
+    def build_with_settings(self, *, debug_server_url=None):
         self.build_release()
         self.build_debug(debug_server_url)
-        if deploy:
-            self.deploy(latest=latest)
-
-    def deploy(self, latest=False):
-        """
-        Deploy the distribution to the website.
-
-        The build contains these files for each release:
-
-        /builds/r1234/ppixiv-main.user.js is main application.
-        /builds/r1234/ppixiv.user.js is the regular userscript stub, which loads ppixiv-main.user.js with
-        a @require.
-        /builds/r1234/ppixiv-launch.user.js is an alternate userscript stub, which uses launch.js to load
-        ppixiv-main.user.js.  This used on mobile to work around poor update handling on mobile script
-        managers.
-
-        /latest contains a copy of the latest build (except for ppixiv-main).
-        /beta contains the build files for a test release.
-        /install redirects to /latest/ppixiv.user.js, so the script can be installed from https://ppixiv.org/install.
-        /test redirects to /beta/ppixiv.user.js, so the test version can be installed from https://ppixiv.org/test.
-        """
-        def create_file(text, output_filename):
-            url = f's3://{self.deploy_s3_bucket}/{output_filename}'
-            print(f'Uploading: {url}')
-            subprocess.run([
-                'aws', 's3', 'cp',
-                '--acl', 'public-read',
-                '-',
-                url,
-            ], input=text.encode('utf-8'), check=True)
-
-        def copy_file(source, path, output_filename=None):
-            if output_filename is None:
-                output_filename = os.path.basename(source)
-
-            url = f's3://{self.deploy_s3_bucket}/{path}/{output_filename}'
-            print(f'Uploading: {url}')
-            subprocess.run([
-                'aws', 's3', 'cp',
-                '--quiet',
-                '--acl', 'public-read',
-                source,
-                url,
-            ], check=True)
-
-        if not self.is_release:
-            # If we're deploying a dirty build, just copy the full build to https://ppixiv.org/beta
-            # for quick testing.  Don't clutter the build directory with "r123-dirty" builds.
-            print('Deploying beta only')
-            copy_file('output/ppixiv.user.js', 'beta')
-            copy_file('output/ppixiv-main.user.js', 'beta')
-            create_file(self.build_launch(devel=True), 'beta/ppixiv-launch.user.js')
-            return
-
-        # Copy files for this version into https://ppixiv.org/builds/r1234.
-        version = get_git_tag()
-        for filename in ('ppixiv.user.js', 'ppixiv-main.user.js'):
-            copy_file(f'output/{filename}', f'builds/{version}')
-        create_file(self.build_launch(devel=False), f'builds/{version}/ppixiv-launch.user.js')
-
-        # Update the beta to point to this build.
-        copy_file('output/ppixiv.user.js', 'beta')
-
-        if latest:
-            # Copy the loader to https://ppixiv.org/latest/ppixiv.user.js:
-            copy_file('output/ppixiv.user.js', 'latest')
-
-            # This file doesn't change much, but make sure there's a copy in latest too.
-            create_file(self.build_launch(devel=False), f'latest/ppixiv-launch.user.js')
 
     def build_release(self):
         """
-        Build the final output/ppixiv.user.js script.
+        Build output/ppixiv-main.user.js, which is the whole script.
         """
-        # Generate the main script.  This can be installed directly, or loaded by the
-        # loader script.
         output_file = 'output/ppixiv-main.user.js'
         print('Building: %s' % output_file)
 
         data = self.build_output()
-        data = data.encode('utf-8')
-        sha256 = hashlib.sha256(data).hexdigest()
-
-        with open(output_file, 'w+b') as output_file:
-            output_file.write(data)
-
-        # Generate the loader script.  This is intended for use on GreasyFork so we can update
-        # the script without pushing a 1.5MB update each time, and so we won't eventually run
-        # into the 2MB size limit.
-        output_loader_file = 'output/ppixiv.user.js'
-        print('Building: %s' % output_loader_file)
-        result = self.build_header(version_name=self.get_release_version())
-
-        # Add the URL where the above script will be available.  If this is a release, it'll be
-        # in the regular distribution directory with the release in the URL.  If this is a debug
-        # build, we only keep the latest version around in /beta.
-        if self.is_release:
-            main_url = f'{self.distribution_url}/ppixiv-main.user.js'
-        else:
-            main_url = f'{self.distribution_root}/beta/ppixiv-main.user.js'
-
-        result.append(f'// @require     {main_url}#sha256={sha256}')
-        result.append(f'// ==/UserScript==')
-
-        # Add a dummy statement.  Greasy Fork complains about "contains no executable code" if there's
-        # nothing in the top-level script, since it doesn't understand that all of our code is in a
-        # @require.
-        result.append('(() => {})();')
-
-        data = '\n'.join(result) + '\n'
-        data = data.encode('utf-8')
-        with open(output_loader_file, 'w+b') as output_file:
-            output_file.write(data)
+        with open(output_file, 'w+b') as f:
+            f.write(data.encode('utf-8'))
 
     def build_debug(self, debug_server_url=None):
         if debug_server_url is None:
@@ -311,31 +166,6 @@ class Build(object):
 
         with open(output_file, 'w+t', encoding='utf-8', newline='\n') as f:
             f.write(lines)
-
-    def build_launch(self, *, devel):
-        """
-        Build the ppixiv-launch version of the userscript.
-
-        This uses an alternative launcher that loads the current version directly from
-        our server, as a workaround for userscript managers with broken updating.  This
-        has a flag for whether to load the release or beta version, so this is generated
-        dynamically.
-        """
-        result = self.build_header(version_name='Loader', version_suffix='(testing, loader)' if devel else 'testing')
-        result.append(f'// ==/UserScript==')
-
-        result.append('''
-(async() => {
-    // If this is an iframe, don't do anything.
-    if(window.top != window.self)
-        return;
-
-    let { launch } = await import("https://ppixiv.org/launch.js");
-    eval(await launch({ devel: %(for_debug)s }));
-})();
-        ''' % { 'for_debug': 'true' if devel else 'false' })
-
-        return '\n'.join(result) + '\n'
 
     def get_resource_list(self):
         results = collections.OrderedDict()
