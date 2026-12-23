@@ -110,13 +110,6 @@ export class DropdownBoxOpener extends Actor
 
         this._visible = value;
 
-        // If we're inside ScreenSearch's top-ui-box container, set .force-open on that element
-        // while we're open.  This prevents it from being hidden while a dropdown inside it is
-        // open.
-        let topUiBox = this.parent.closest(".top-ui-box");
-        if(topUiBox)
-            helpers.html.setClass(topUiBox, "force-open", value);
-
         // Register this as an open widget to pause slideshows.
         OpenWidgets.singleton.set(this, value);
 
@@ -124,6 +117,7 @@ export class DropdownBoxOpener extends Actor
             DropdownBoxOpener._openDropdowns.add(this);
         else
             DropdownBoxOpener._openDropdowns.delete(this);
+        this._refreshSearchUi();
 
         if(value)
         {
@@ -179,6 +173,7 @@ export class DropdownBoxOpener extends Actor
                 this._visible = false;
                 OpenWidgets.singleton.set(this, false);
                 DropdownBoxOpener._openDropdowns.delete(this);
+                this._refreshSearchUi();
 
                 // If we created a dialog, remove it since we're not going to use it.
                 if(this._dropdownDialog)
@@ -246,6 +241,18 @@ export class DropdownBoxOpener extends Actor
         }
 
         this.onvisibilitychanged(this);
+    }
+
+    // If this was opened from the search UI, set .force-open on it while any of its dropdowns are open, so it
+    // isn't hidden while they're being used.
+    _refreshSearchUi()
+    {
+        let searchUi = this.button.closest(".search-desktop-ui");
+        if(searchUi == null)
+            return;
+
+        let isOpen = [...DropdownBoxOpener._openDropdowns].some(({ button }) => searchUi.contains(button));
+        helpers.html.setClass(searchUi, "force-open", isOpen);
     }
 
     _cleanup()
