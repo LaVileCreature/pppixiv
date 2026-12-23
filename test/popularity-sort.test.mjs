@@ -335,6 +335,13 @@ test("pages that only have works from other searches aren't the end", async() =>
     assert.equal(site.requests.filter((request) => request.startsWith("1000/")).length, 5);
     assert(site.sort.finished);
     assert(!site.sort.foundAnyWorks);
+
+    // This is for all tiers together, so having more tiers doesn't load many more pages.
+    let works = range(1, 6000, () => 1000);
+    site = makeSite({ 1000: works, 500: works, 100: works }, { config: { maxHiddenPages: 5 } });
+    site.beforeFetch = async({ tier }) => tier != null? { works: [], lastPage: 100, isEmpty: false }:null;
+    await readAll(site);
+    assert.equal(site.requests.filter((request) => !request.startsWith("plain/")).length, 7);
 });
 
 test("searching stops if everything is hidden", async() => {

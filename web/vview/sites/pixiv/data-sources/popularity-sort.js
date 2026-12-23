@@ -263,8 +263,10 @@ export default class PopularitySort
         // True once we've tried works with unknown counts again.
         this._retriedUnknownCounts = false;
 
-        // The number of search pages in a row that only had hidden works.
+        // The number of search pages in a row that only had hidden works, and that only had works that aren't in
+        // this search.
         this._hiddenPages = 0;
+        this._filteredPages = 0;
 
         // In crawl mode, the date of the oldest work we've looked at, and whether we stopped before the end.
         this._oldestDate = null;
@@ -445,7 +447,7 @@ export default class PopularitySort
     // Load the next search page and count its works, then move past it.
     async _loadNextPage({ signal })
     {
-        let { sourceIdx, page, lastPage, emptyPages=0, filteredPages=0 } = this._position;
+        let { sourceIdx, page, lastPage, emptyPages=0 } = this._position;
         let source = this._sources[sourceIdx];
 
         if(page == 1 && source.tier == null && this._usingTiers && !this._foundTiers)
@@ -473,15 +475,15 @@ export default class PopularitySort
             else
             {
                 emptyPages = 0;
-                filteredPages++;
+                this._filteredPages++;
             }
 
-            if(emptyPages == this._config.maxEmptyPages || filteredPages == this._config.maxHiddenPages)
+            if(emptyPages == this._config.maxEmptyPages || this._filteredPages >= this._config.maxHiddenPages)
                 lastPage = page;
         }
         else
         {
-            emptyPages = filteredPages = 0;
+            emptyPages = this._filteredPages = 0;
             if(source.tier != null)
                 this._foundTiers = true;
 
@@ -511,7 +513,7 @@ export default class PopularitySort
 
         // Now that this page is finished, move past it.
         if(page < lastPage)
-            this._position = { sourceIdx, page: page + 1, lastPage, emptyPages, filteredPages };
+            this._position = { sourceIdx, page: page + 1, lastPage, emptyPages };
         else
             this._position = { sourceIdx: sourceIdx + 1, page: 1, lastPage: null };
 
