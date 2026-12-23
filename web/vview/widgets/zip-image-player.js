@@ -302,7 +302,8 @@ export default class ZipImagePlayer
 
     _refreshTimer()
     {
-        if(this.paused)
+        // We don't have a frame yet if we're still loading.
+        if(this.paused || this.pendingFrameMetadata == null)
             return;
 
         this._unsetTimer();

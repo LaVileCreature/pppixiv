@@ -15,8 +15,10 @@ export class EditMutedTagsWidget extends Widget
         super({...options, template: `
             <div class=muted-tags-popup>
                 <span class=add-muted-user-box>
-                    Users can be muted from their user page, or by right-clicking an image and clicking
-                    ${ helpers.createIcon("settings") }.
+                    ${ ppixiv.mobile?
+                        `Users can be muted from their user page, or with ${ helpers.createIcon("settings") } while viewing an image.`:
+                        `Users can be muted from their user page, or by right-clicking an image and clicking
+                        ${ helpers.createIcon("more_horiz") }.` }
                 </span>
 
                 <span class=non-premium-mute-warning>

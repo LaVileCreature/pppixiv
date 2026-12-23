@@ -779,6 +779,9 @@ input, textarea, [contenteditable] {
             margin-right: 4em;
         }
 
+        // Don't put these under the avatar icon either.
+        .post-info { margin-right: 5em; }
+
         .post-info > * {
             display: inline-block;
             background-color: var(--box-link-bg-color);
@@ -1952,7 +1955,7 @@ body.hide-r18g .r18g { display: none; }
 
     dl {
         display: grid;
-        grid-template-columns: 14em 1fr;
+        grid-template-columns: minmax(0, 14em) minmax(40%, 1fr);
         gap: 0.4em 1.5em;
         margin: 0;
     }
