@@ -60,13 +60,11 @@ export default class ViewerVideo extends ViewerVideoBase
         this.seeking = false;
     }
     
-    async load(mediaId, {
-        slideshow=false,
-        onnextimage=() => { },
-    }={})
+    async load()
     {
-        await super.load(mediaId, { slideshow, onnextimage });
-        if(this.mediaInfo == null)
+        let { slideshow=false, onnextimage=null } = this.options;
+        let loadSentinel = await super.load();
+        if(loadSentinel !== this._loadSentinel || this.mediaInfo == null)
             return;
 
         // Remove the old source, if any, and create a new one.
@@ -76,7 +74,7 @@ export default class ViewerVideo extends ViewerVideoBase
         // Don't loop in slideshow.
         this.video.loop = !slideshow;
         this.video.onended = () => {
-            onnextimage(this);
+            onnextimage?.(this);
         };
 
         this.video.appendChild(this.source);

@@ -92,10 +92,10 @@ export default class MediaInfo
     get createDate() { return this._getInfo("createDate"); }
     get tagList() { return this._getInfo("tagList"); }
     get aiType() { return this._getInfo("aiType", 0); }
-    get likeCount() { return this._getInfo("likeCount"); }            set likeCount(value) { this._setInfo("likeCount", value); }
-    get bookmarkCount() { return this._getInfo("bookmarkCount"); }    set bookmarkCount(value) { this._setInfo("bookmarkCount", value); }
 
-    // This is only available in full media info.
+    // These are only available in full media info, and not for local images.
+    get likeCount() { return this._getInfo("likeCount", null); }      set likeCount(value) { this._setInfo("likeCount", value); }
+    get bookmarkCount() { return this._getInfo("bookmarkCount", null); } set bookmarkCount(value) { this._setInfo("bookmarkCount", value); }
     get viewCount() { return this._getInfo("viewCount", null); }
 
     // Editor info.

@@ -168,6 +168,9 @@ export default class ViewerImages extends Viewer
             this._loadErrorBox.show(`Couldn't load this work: ${error}`, {
                 onretry: missing? null:() => this._loadMediaInfo(),
             });
+
+            // Show this instead of waiting for an image we don't have.
+            this.ready.accept(true);
             return;
         }
 
@@ -513,6 +516,7 @@ export default class ViewerImages extends Viewer
                 this._loadErrorBox.show("Couldn't load the full image", {
                     onretry: () => this._refreshFromMediaInfo(),
                 });
+                this.ready.accept(true);
                 return;
             }
         }
