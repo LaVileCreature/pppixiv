@@ -58,8 +58,10 @@ export default class Settings extends EventTarget
         // "newest", or one of our popularity sorts: "hybrid" or "crawl".
         this.configure("new_search_sort", { defaultValue: "hybrid" });
 
-        // Default to aspect ratio thumbs unless we're on a phone.
-        this.configure("thumbnail_style", { defaultValue: helpers.other.isPhone()? "square":"aspect" });
+        // Default to aspect ratio thumbs unless we're on a phone.  isPhone only checks the size of the window, so
+        // don't use it by itself, or a small window on a desktop would get square thumbs.
+        let phone = ppixiv.mobile && helpers.other.isPhone();
+        this.configure("thumbnail_style", { defaultValue: phone? "square":"aspect" });
         this.configure("expand_manga_thumbnails", { defaultValue: false });
         this.configure("show_thumbnail_info", { defaultValue: true });
         this.configure("slideshow_framerate", { defaultValue: 60 });
