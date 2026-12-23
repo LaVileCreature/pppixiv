@@ -1958,6 +1958,32 @@ body.hide-r18g .r18g { display: none; }
     }
 }
 
+// The setting for download file names.
+.download-filename-setting {
+    display: grid;
+    gap: 0.5em;
+    padding: 0.5em;
+
+    label { display: grid; gap: 0.5em; }
+    input { padding: 0.4em 0.5em; color-scheme: dark; }
+
+    .fields {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35em;
+        font-size: 85%;
+        .reset-button { margin-left: auto; }
+    }
+
+    .preview {
+        font-size: 85%;
+        line-height: 1.4;
+        color: #aaa;
+        overflow-wrap: anywhere;
+        &.error { color: #ffaaaa; }
+    }
+}
+
 // A dropdown with several groups of filters.
 .filter-groups {
     display: grid;

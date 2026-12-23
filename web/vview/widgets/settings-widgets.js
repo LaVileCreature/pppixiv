@@ -11,6 +11,7 @@ import { helpers } from '/vview/misc/helpers.js';
 import { importAllData, exportAllData } from '/vview/misc/data-export.js';
 import WhatsNew from '/vview/widgets/whats-new.js';
 import Shortcuts from '/vview/widgets/shortcuts.js';
+import DownloadFilenameSetting from '/vview/widgets/download-filename-setting.js';
 import { ConfirmPrompt } from '/vview/widgets/prompts.js';
 import LocalAPI from '/vview/misc/local-api.js';
 
@@ -249,6 +250,8 @@ function createSettingsWidget({ globalOptions })
                 offValue: null,
             });
         },
+
+        downloadFilename: () => new DownloadFilenameSetting({ ...globalOptions }),
 
         importExtraData: () => {
             let widget = new MenuOptionRow({
@@ -809,6 +812,10 @@ export class SettingsDialog extends DialogWidget
                 }
         
                 settingsWidgets.bookmarkPrivatelyByDefault();
+
+                // Downloads aren't supported on mobile.
+                if(!ppixiv.native && !ppixiv.mobile)
+                    settingsWidgets.downloadFilename();
 
                 if(!ppixiv.mobile)
                 {

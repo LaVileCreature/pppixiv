@@ -2,6 +2,7 @@
 //
 // When a setting changes, an event with the name of the setting is dispatched.
 
+import { defaultFilenameFormat } from '/vview/misc/download-filename.js';
 import { helpers } from '/vview/misc/helpers.js';
 
 export default class Settings extends EventTarget
@@ -50,6 +51,9 @@ export default class Settings extends EventTarget
         this.configure("hide_ai_works", { defaultValue: false });
         this.configure("hide_muted_works", { defaultValue: false });
         this.configure("hotkey_modifier", { defaultValue: "auto" });
+
+        // See download-filename.js.
+        this.configure("download_filename", { defaultValue: defaultFilenameFormat });
 
         // "newest", or one of our popularity sorts: "hybrid" or "crawl".
         this.configure("new_search_sort", { defaultValue: "hybrid" });

@@ -7,6 +7,7 @@
 // when reading from the local API, since it'll decode these videos and turn them back into a ZIP.
 
 import EncodeMKV from '/vview/misc/encode-mkv.js';
+import { getDownloadFilename, getFilenameValues } from '/vview/misc/download-filename.js';
 import ZipImageDownloader from '/vview/misc/zip-image-downloader.js';
 import { ProgressMessage } from '/vview/widgets/message-widget.js';
 import { helpers } from '/vview/misc/helpers.js';
@@ -90,8 +91,8 @@ export default class PixivUgoiraDownloader
 
         // Build the file.
         let mkv = encoder.build();
-        let filename = this.illustData.userName + " - " + this.illustData.illustId + " - " + this.illustData.illustTitle + ".mkv";
-        helpers.saveBlob(mkv, filename);
+        let filename = getDownloadFilename(ppixiv.settings.get("download_filename"), getFilenameValues(this.illustData));
+        helpers.saveBlob(mkv, `${filename}.mkv`);
     }
 }
 

@@ -6,6 +6,7 @@ import PixivUgoiraDownloader from '/vview/misc/pixiv-ugoira-downloader.js';
 import CreateZIP from '/vview/misc/create-zip.js';
 import * as Recaptcha from '/vview/util/recaptcha.js';
 import { downloadFiles } from '/vview/misc/download-files.js';
+import { getDownloadFilename, getFilenameValues } from '/vview/misc/download-filename.js';
 import { ProgressMessage } from '/vview/widgets/message-widget.js';
 import { downloadPixivImage } from '/vview/util/gm-download.js';
 import { helpers } from '/vview/misc/helpers.js';
@@ -667,6 +668,8 @@ export default class Actions
         if(downloadType == "image")
             pages = [mangaPage];
 
+        let getFilename = (page) => getDownloadFilename(ppixiv.settings.get("download_filename"), getFilenameValues(mediaInfo, { userName, page }));
+
         // If we're trying again after some pages failed, use the pages we already have.
         let downloadKey = `${downloadType}/${mediaId}`;
         let results = this._unfinishedDownload?.key == downloadKey? this._unfinishedDownload.results:new Array(pages.length).fill(null);
@@ -741,15 +744,7 @@ export default class Actions
         if(pages.length == 1)
         {
             let blob = new Blob([results[0]]);
-            let ext = results[0].extension;
-            let filename = userName + " - " + mediaInfo.illustId;
-
-            // If this is a single page of a manga post, include the page number.
-            if(downloadType == "image" && mediaInfo.mangaPages.length > 1)
-                filename += " #" + (mangaPage + 1);
-
-            filename += " - " + mediaInfo.illustTitle + "." + ext;
-            helpers.saveBlob(blob, filename);
+            helpers.saveBlob(blob, `${getFilename(pages[0])}.${results[0].extension}`);
             return;
         }
 
@@ -765,8 +760,7 @@ export default class Actions
 
         // Create the ZIP.
         let zip = new CreateZIP(filenames, results);
-        let filename = userName + " - " + mediaInfo.illustId + " - " + mediaInfo.illustTitle + ".zip";
-        helpers.saveBlob(zip, filename);
+        helpers.saveBlob(zip, `${getFilename(null)}.zip`);
     }
 
     static isDownloadTypeAvailable(downloadType, mediaInfo)
