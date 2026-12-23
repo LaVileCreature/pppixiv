@@ -32,13 +32,10 @@ export default class ViewerError extends Viewer
         });
 
         // Try loading an image that returned an error again.
-        this.root.querySelector(".retry-button").addEventListener("click", async(e) => {
-            this.root.querySelector(".retry-button").hidden = true;
-            this.errorText.innerText = "Loading...";
-            await ppixiv.mediaCache.refreshMediaInfo(this.mediaId);
-            if(!this.shutdownSignal.aborted)
-                this.options.onretry?.();
-        }, this._signal);
+        this.root.querySelector(".retry-button").addEventListener("click", () => this._retry(), this._signal);
+
+        // If we get our connection back, try again without being asked.
+        window.addEventListener("online", () => this._retry(), this._signal);
 
         this.errorText = this.root.querySelector(".error-text");
 
@@ -100,6 +97,20 @@ export default class ViewerError extends Viewer
         }
         else if(mutedUser)
             this.errorText.innerText = mediaInfo.userName;
+    }
+
+    async _retry()
+    {
+        // The button is hidden if trying again won't help, or if we're already doing it.
+        let button = this.root.querySelector(".retry-button");
+        if(button.hidden)
+            return;
+
+        button.hidden = true;
+        this.errorText.innerText = "Loading...";
+        await ppixiv.mediaCache.refreshMediaInfo(this.mediaId);
+        if(!this.shutdownSignal.aborted)
+            this.options.onretry?.();
     }
 
     shutdown()
