@@ -470,13 +470,6 @@ function createSettingsWidget({ globalOptions })
             globalOptions.pageRemovedSignal.addEventListener("abort", () => { widget.visible = false; });
             return widget;
         },
-        enableLinkedTabs: () => {
-            return new MenuOptionToggleSetting({
-                ...globalOptions,
-                label: "Enabled",
-                setting: "linkedTabs_enabled",
-            });
-        },
         unlinkAllTabs: () => {
             return new MenuOptionButton({
                 ...globalOptions,

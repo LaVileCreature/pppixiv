@@ -91,6 +91,17 @@ export class TagSearchBoxWidget extends widget
         // Show the dropdown when the input box is focused.
         this._inputElement.addEventListener("focus", () => this._dropdownOpener.visible = true, true);
 
+        // Escape closes the dropdown.
+        this._inputElement.addEventListener("keydown", (e) => {
+            if(e.key != "Escape" || helpers.isComposing(e))
+                return;
+
+            e.preventDefault();
+            e.stopPropagation();
+            this._dropdownOpener.visible = false;
+            this._inputElement.blur();
+        });
+
         // Search submission:
         helpers.inputHandler(this._inputElement, this._submitSearch);
         this.root.querySelector(".search-submit-button").addEventListener("click", this._submitSearch);
