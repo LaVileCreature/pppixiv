@@ -249,6 +249,12 @@ export default class MediaInfo
             if(key == "bookmarkData" && value != null && value.id == null && this._info.bookmarkData?.id != null)
                 value = { ...value, id: this._info.bookmarkData.id };
 
+            // Artist pages always say that bookmarks are public.  If we know that it's private, only believe full
+            // info, so changing its tags doesn't make it public.
+            if(key == "bookmarkData" && value != null && !mediaInfo._info.full && this._info.bookmarkData?.private &&
+                value.id == this._info.bookmarkData.id)
+                value = { ...value, private: true };
+
             this._info[key] = value;
         }        
     }

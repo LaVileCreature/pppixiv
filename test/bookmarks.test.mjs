@@ -67,6 +67,23 @@ test("private bookmarks stay private when changing tags", async() => {
     assert.equal(posted[0].restrict, 1);
     assert.equal(getBookmark().private, true);
 
+    // This also happens if we already knew that it's private.
+    let known = setup({ bookmarkData, get: async() => makeResponse({ id: "5", private: true }) });
+    let { mediaCache } = known;
+    await mediaCache.getMediaInfo(mediaId);
+    let info = mediaCache.getMediaInfoSync(mediaId)._info;
+    await mediaCache.addFullMediaInfo({ ...info, full: false, bookmarkData: { id: "5", private: false } });
+    assert.equal(known.getBookmark().private, true);
+    await Actions.bookmarkAdd(mediaId, { tags: ["a", "b"] });
+    assert.equal(known.posted[0].restrict, 1);
+
+    // Full info can still say that it's public now, and it can be a different bookmark.
+    await mediaCache.addFullMediaInfo({ ...info, bookmarkData: { id: "5", private: false } });
+    assert.equal(known.getBookmark().private, false);
+    await mediaCache.addFullMediaInfo({ ...info, bookmarkData: { id: "5", private: true } });
+    await mediaCache.addFullMediaInfo({ ...info, full: false, bookmarkData: { id: "6", private: false } });
+    assert.equal(known.getBookmark().private, false);
+
     // If we can't find out, don't change it.
     let failed = setup({ bookmarkData, get: async() => ({ error: true, message: "Offline" }) });
     await Actions.bookmarkAdd(mediaId, { tags: ["a", "b"] });
