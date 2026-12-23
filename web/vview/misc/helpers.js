@@ -6,6 +6,7 @@ import Args from '/vview/util/args.js';
 import * as mediaId from '/vview/util/media-id.js';
 import * as pixiv from '/vview/util/pixiv.js';
 import * as pixivRequest from '/vview/util/pixiv-request.js';
+import { getTagSearchUrl } from '/vview/sites/pixiv/search-request.js';
 import { makeButtonFocusable } from '/vview/misc/keyboard-focus.js';
 
 export class helpers 
@@ -571,16 +572,11 @@ export class helpers
     {
         url = helpers.pixiv.getUrlWithoutLanguage(url);
 
-        let type = helpers.pixiv.getPageTypeFromUrl(url);
-        if(type != "search")
-        {
-            // If we're not already on search, change to search and remove the rest of the URL.
-            // If we are, preserve the URL so we keep search parameters.
-            url = new URL("/search?q=" + encodeURIComponent(tags) + "&s_mode=tag&type=artwork#ppixiv", url);
-        }
+        url = getTagSearchUrl(tags, url, {
+            isSearch: helpers.pixiv.getPageTypeFromUrl(url) == "search",
+            sort: ppixiv.settings.get("new_search_sort"),
+        });
 
-        url.searchParams.set("q", tags);
-        
         // Don't include things like the current page in the URL.
         let args = helpers.getCanonicalUrl(url);
         return args;

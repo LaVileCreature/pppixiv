@@ -137,7 +137,7 @@ function createSettingsWidget({ globalOptions })
                 label: "Hover to show search box",
                 setting: "ui-on-hover",
                 explanationEnabled: "Only show the search box when hovering over it",
-                explanationDisabled: "Always show the search box",
+                explanationDisabled: "Show the search box unless scrolling down",
             });
         },
 
@@ -168,6 +168,27 @@ function createSettingsWidget({ globalOptions })
                 values: {
                     aspect: "Aspect",
                     square: "Square",
+                },
+            });
+        },
+
+        newSearchSort: () => {
+            return new MenuOptionOptionsSetting({
+                ...globalOptions,
+                setting: "new_search_sort",
+                label: "Sort new searches by",
+                values: {
+                    newest: "Newest",
+                    hybrid: "Popular",
+                    crawl: "Popular recent",
+                },
+                explanation: (value) => {
+                    switch(value)
+                    {
+                    case "newest": return "The newest works first";
+                    case "hybrid": return "The most bookmarked works of all time first";
+                    case "crawl": return "The most bookmarked of the newest works first";
+                    }
                 },
             });
         },
@@ -724,6 +745,7 @@ export class SettingsDialog extends DialogWidget
                 
                 if(!ppixiv.native)
                 {
+                    settingsWidgets.newSearchSort();
                     settingsWidgets.expandMangaPosts();
                     settingsWidgets.hideAiWorks();
                     settingsWidgets.hideMutedWorks();

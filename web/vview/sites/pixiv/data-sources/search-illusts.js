@@ -98,7 +98,7 @@ export default class DataSource_Search extends DataSource
     {
         if(!searchHasFilters(this.url) && !this._hideBookmarked)
             return null;
-        return getSearchUrlWithoutFilters(this.url);
+        return getSearchUrlWithoutFilters(this.url, { sort: ppixiv.settings.get("new_search_sort") });
     }
 
     get _searchTags()
@@ -723,7 +723,9 @@ class UI extends Widget
 
         // The "reset search" button removes everything in the query except search terms, and resets
         // the search type.
-        this.querySelector(".reset-search").href = getSearchUrlWithoutFilters(this.dataSource.url);
+        this.querySelector(".reset-search").href = getSearchUrlWithoutFilters(this.dataSource.url, {
+            sort: ppixiv.settings.get("new_search_sort"),
+        });
 
         // Create the tag dropdown for the search page input.
         this.tagSearchBox = new TagSearchBoxWidget({

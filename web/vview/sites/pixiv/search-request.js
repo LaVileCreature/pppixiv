@@ -110,9 +110,32 @@ export function searchHasFilters(searchUrl)
     return [...params].some(([key, value]) => value != "" && !parametersWithoutFilters.has(key));
 }
 
+// Return the URL to search for tags from the page at currentUrl.  If that's already a search, keep its sort and
+// filters.
+//
+// sort is how to sort new searches: "newest", or one of our own popularity sorts.  See popularity-sort.js.
+export function getTagSearchUrl(tags, currentUrl, { isSearch, sort="newest" })
+{
+    let args = new Args(isSearch? currentUrl:new URL("/search?s_mode=tag&type=artwork#ppixiv", currentUrl));
+
+    // Opening the search page from the menu doesn't search for anything yet, so this is still a new search.
+    let isNewSearch = !args.query.get("q")?.trim() && !args.query.has("order") && !args.hash.has("popsort");
+    args.query.set("q", tags);
+    if(isNewSearch)
+        setNewSearchSort(args, sort);
+    return args.url;
+}
+
+function setNewSearchSort(args, sort)
+{
+    // Without any tags, this would list popular works from all of Pixiv.
+    if(sort != "newest" && args.query.get("q")?.trim())
+        args.hash.set("popsort", sort);
+}
+
 // Return the URL for a search with all of its filters removed.  Only the search terms are kept, and the
-// search type is reset.
-export function getSearchUrlWithoutFilters(searchUrl)
+// search type is reset.  sort is the same as in getTagSearchUrl.
+export function getSearchUrlWithoutFilters(searchUrl, { sort="newest" }={})
 {
     let url = new URL(searchUrl);
     let tags = url.searchParams.get("q");
@@ -126,5 +149,6 @@ export function getSearchUrlWithoutFilters(searchUrl)
     let args = new Args(url);
     for(let key of ["popsort", "rank", "hide-bookmarked"])
         args.hash.delete(key);
+    setNewSearchSort(args, sort);
     return args.url;
 }

@@ -10,7 +10,7 @@ import NewWorks, { getSearchKey } from '../web/vview/misc/new-works.js';
 
 const { splitSearchTags } = await import('../web/vview/util/pixiv.js');
 const { addMonths } = await import('../web/vview/util/other.js');
-const { getSearchRequest, getSearchResults, getSearchUrlWithoutFilters, searchHasFilters } =
+const { getSearchRequest, getSearchResults, getSearchUrlWithoutFilters, getTagSearchUrl, searchHasFilters } =
     await import('../web/vview/sites/pixiv/search-request.js');
 const { default: EncodeMKV } = await import('../web/vview/misc/encode-mkv.js');
 const { default: SavedSearchTags } = await import('../web/vview/misc/saved-search-tags.js');
@@ -109,6 +109,31 @@ test("resetting a search only keeps the tags", () => {
     let hash = "#ppixiv?popsort=hybrid&rank=rate&hide-bookmarked=1";
     let url = getSearchUrlWithoutFilters(`https://www.pixiv.net/search?q=a%20-b${filters}${hash}`);
     assert.equal(url.href, "https://www.pixiv.net/search?s_mode=tag&type=artwork&q=a+-b#ppixiv");
+
+    // Reset to the default sort for new searches.
+    url = getSearchUrlWithoutFilters(`https://www.pixiv.net/search?q=a${filters}${hash}`, { sort: "crawl" });
+    assert.equal(url.href, "https://www.pixiv.net/search?s_mode=tag&type=artwork&q=a#ppixiv?popsort=crawl");
+    url = getSearchUrlWithoutFilters(`https://www.pixiv.net/search?s_mode=tag#ppixiv`, { sort: "crawl" });
+    assert.equal(url.href, "https://www.pixiv.net/search?s_mode=tag&type=artwork#ppixiv");
+});
+
+test("new searches use the default sort", () => {
+    let search = (path, { tags="a b", isSearch=path.startsWith("/search"), sort="hybrid" }={}) => {
+        let url = getTagSearchUrl(tags, new URL(path, "https://www.pixiv.net"), { isSearch, sort });
+        return url.href.replace("https://www.pixiv.net/search?", "");
+    };
+
+    assert.equal(search("/artworks/1#ppixiv?page=2"), "s_mode=tag&type=artwork&q=a+b#ppixiv?popsort=hybrid");
+    assert.equal(search("/artworks/1#ppixiv", { sort: "newest" }), "s_mode=tag&type=artwork&q=a+b#ppixiv");
+    assert.equal(search("/artworks/1#ppixiv", { tags: "" }), "s_mode=tag&type=artwork&q=#ppixiv");
+
+    // The search page doesn't have any tags at first, but filters can already be set.
+    assert.equal(search("/search?s_mode=tag&type=manga#ppixiv"), "s_mode=tag&type=manga&q=a+b#ppixiv?popsort=hybrid");
+    assert.equal(search("/search?s_mode=tag&type=manga&order=date#ppixiv"), "s_mode=tag&type=manga&order=date&q=a+b#ppixiv");
+
+    // Searching from another search keeps its sort, including if it's the newest works.
+    assert.equal(search("/search?q=c&mode=safe#ppixiv"), "q=a+b&mode=safe#ppixiv");
+    assert.equal(search("/search?q=c#ppixiv?popsort=crawl&rank=day"), "q=a+b#ppixiv?popsort=crawl&rank=day");
 });
 
 test("which searches have filters", () => {

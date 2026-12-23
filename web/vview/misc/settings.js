@@ -51,6 +51,9 @@ export default class Settings extends EventTarget
         this.configure("hide_muted_works", { defaultValue: false });
         this.configure("hotkey_modifier", { defaultValue: "auto" });
 
+        // "newest", or one of our popularity sorts: "hybrid" or "crawl".
+        this.configure("new_search_sort", { defaultValue: "hybrid" });
+
         // Default to aspect ratio thumbs unless we're on a phone.
         this.configure("thumbnail_style", { defaultValue: helpers.other.isPhone()? "square":"aspect" });
         this.configure("expand_manga_thumbnails", { defaultValue: false });
