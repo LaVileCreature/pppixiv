@@ -87,6 +87,15 @@ VView, the original's Windows app for viewing local files, isn't included.
   work, and sends its images there.
 - Works on searches, artists, bookmarks, Following, rankings, recommendations and similar works.
 
+## Bugs, ideas and contributions
+
+Report bugs and suggest features in [Issues](https://github.com/LaVileCreature/pppixiv/issues). For bugs, include
+your browser, your script manager, the script's version and what you did before it happened.
+
+Pull requests are welcome. For bigger changes, open an issue first. Before opening a pull request, run the tests
+and try the change on Pixiv. GitHub may suggest sending it to the original ppixiv, so choose
+`LaVileCreature/pppixiv` as the base repository.
+
 ## Building
 
 This needs Python 3 and git. Sass and esbuild are downloaded the first time.
