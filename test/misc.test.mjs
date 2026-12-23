@@ -335,8 +335,10 @@ test("filters of saved searches", (t) => {
     SavedSearchTags.setFilters("b", filters);
     assert.deepEqual(SavedSearchTags.getFilters("b"), filters);
 
-    // They're kept when editing or moving a search.
-    SavedSearchTags.modifyTag("b", "c");
+    // They're kept when editing or moving a search.  Editing it to match a recent search replaces that one.
+    SavedSearchTags.modifyTag("b", "a");
+    assert.deepEqual(SavedSearchTags.getAllGroups(), new Map([[null, []], ["g1", ["a"]], ["g2", []]]));
+    SavedSearchTags.modifyTag("a", "c");
     SavedSearchTags.move("c", 0);
     SavedSearchTags.move("c", 3);
     assert.deepEqual(SavedSearchTags.getFilters("c"), filters);

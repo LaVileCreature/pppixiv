@@ -225,6 +225,12 @@ class TagSearchDropdownWidget extends widget
 
         this.root.addEventListener("click", this._dropdownClick);
 
+        // Entries are links.  Don't let the browser drag them while we're moving them.
+        this.root.addEventListener("dragstart", (e) => {
+            if(this.editing)
+                e.preventDefault();
+        });
+
         this._currentAutocompleteResults = {};
 
         // input-dropdown is resizable.  Save the size when the user drags it.
@@ -253,8 +259,12 @@ class TagSearchDropdownWidget extends widget
             parent: this,
             name: "search-dragger",
             element: this.root,
-            confirmDrag: ({event}) => event.target.closest(".drag-handle") != null,
-            ondragstart: (args) => this._ondragstart(args),
+            confirmDrag: ({event}) => {
+                // Remember the tag we're dragging.  Don't wait for ondragstart, since the pointer can be
+                // over something else by then.
+                this.draggingTag = event.target.closest(".drag-handle")?.closest(".entry").dataset.tag;
+                return this.draggingTag != null;
+            },
             ondrag: (args) => this._ondrag(args),
             ondragend: (args) => this._ondragend(args),
         });
@@ -284,15 +294,6 @@ class TagSearchDropdownWidget extends widget
                 return entry;
         }
         return null;
-    }
-
-    _ondragstart({event})
-    {
-        // Remember the tag we're dragging.
-        let dragHandle = event.target.closest(".drag-handle");
-        let entry = dragHandle.closest(".entry");
-        this.draggingTag = entry.dataset.tag;
-        return true;
     }
 
     _ondrag({event})
@@ -825,8 +826,8 @@ class TagSearchDropdownWidget extends widget
             this._abortAutocomplete = null;
         }
 
-        // If result is null, we were probably aborted.
-        if(result == null)
+        // If result is null, we were probably aborted.  There are no candidates if there was an error.
+        if(result?.candidates == null)
             return;
 
         this._autocompleteRequestFinished(tags, keyword, { candidates: result.candidates, text, wordStart, wordEnd });

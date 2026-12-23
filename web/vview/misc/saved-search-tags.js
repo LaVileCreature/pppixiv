@@ -210,12 +210,14 @@ export default class SavedSearchTags
         if(oldTags == newTags)
             return;
 
-        let data = this.data();
-        if(this.findIndex({tag: newTags, data}) != -1)
+        if(this.groupNameForTag(newTags) != null)
         {
             ppixiv.message.show(`Saved tag already exists`);
             return;
         }
+
+        // If the new tags are a recent search, replace it.
+        let data = this.data().filter((tag) => tag != newTags);
 
         // Find the tag.
         let idx = this.findIndex({tag: oldTags, data});
