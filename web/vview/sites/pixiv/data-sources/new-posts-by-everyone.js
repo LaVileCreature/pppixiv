@@ -78,7 +78,7 @@ class UI extends Widget
                     </div>
 
                     <div class=box-button-row>
-                        ${ helpers.createBoxLink({label: "R18",           popup: "Show only R18 works",         dataType: "new-illust-ages-r18" }) }
+                        ${ helpers.createBoxLink({label: "R18 only",      popup: "Show only R18 works",    dataType: "new-illust-ages-r18", classes: ["r18"] }) }
                     </div>
                 </div>
             </div>

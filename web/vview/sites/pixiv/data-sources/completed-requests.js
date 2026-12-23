@@ -81,9 +81,9 @@ class UI extends Widget
                     </div>
 
                     <div class=box-button-row>
-                        ${ helpers.createBoxLink({label: "All",           popup: "Show all works",                       dataType: "completed-requests-all" }) }
-                        ${ helpers.createBoxLink({label: "All ages",      popup: "Show all-ages works",                  dataType: "completed-requests-safe" }) }
-                        ${ helpers.createBoxLink({label: "R18",           popup: "Show R18 works",                       dataType: "completed-requests-r18", classes: ["r18"] }) }
+                        ${ helpers.createBoxLink({label: "Everything",    popup: "Show all works",                       dataType: "completed-requests-all" }) }
+                        ${ helpers.createBoxLink({label: "All-ages only", popup: "Show only all-ages works",             dataType: "completed-requests-safe" }) }
+                        ${ helpers.createBoxLink({label: "R18 only",      popup: "Show only R18 works",                  dataType: "completed-requests-r18", classes: ["r18"] }) }
                     </div>
                 </div>
             </div>

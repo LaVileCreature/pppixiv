@@ -43,9 +43,9 @@ class UI extends Widget
         super({ ...options, template: `
             <div>
                 <div class=box-button-row>
-                    ${ helpers.createBoxLink({label: "All",      popup: "Show all works",    dataType: "all" }) }
-                    ${ helpers.createBoxLink({label: "All ages", popup: "All ages",          dataType: "safe" }) }
-                    ${ helpers.createBoxLink({label: "R18",      popup: "R18",               dataType: "r18", classes: ["r18"] }) }
+                    ${ helpers.createBoxLink({label: "Everything",    popup: "Show all works",           dataType: "all" }) }
+                    ${ helpers.createBoxLink({label: "All-ages only", popup: "Show only all-ages works", dataType: "safe" }) }
+                    ${ helpers.createBoxLink({label: "R18 only",      popup: "Show only R18 works",      dataType: "r18", classes: ["r18"] }) }
                 </div>
             </div>
         `});
