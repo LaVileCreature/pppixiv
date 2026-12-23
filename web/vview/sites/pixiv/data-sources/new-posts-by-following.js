@@ -1,4 +1,4 @@
-import DataSource, { TagDropdownWidget } from '/vview/sites/data-source.js';
+import DataSource, { createHideBookmarkedButton, TagDropdownWidget } from '/vview/sites/data-source.js';
 import Widget from '/vview/widgets/widget.js';
 import { DropdownMenuOpener } from '/vview/widgets/dropdown.js';
 import { helpers } from '/vview/misc/helpers.js';
@@ -10,6 +10,7 @@ export default class DataSource_NewPostsByFollowing extends DataSource
     get pageTitle() { return "Following"; }
     getDisplayingText() { return "Following"; }
     get ui() { return UI; }
+    get canHideBookmarked() { return true; }
 
     constructor(args)
     {
@@ -63,6 +64,7 @@ class UI extends Widget
                 <div class=box-button-row>
                     ${ helpers.createBoxLink({label: "R18 only",    popup: "Show only R18 works", dataType: "bookmarks-new-illust-ages-r18", classes: ["r18"] }) }
                     ${ helpers.createBoxLink({label: "All tags",    popup: "Follow tags", icon: "ppixiv:tag", classes: ["follow-tag-button", "premium-only"] }) }
+                    ${ createHideBookmarkedButton() }
                 </div>
             </div>
         `});
@@ -129,5 +131,7 @@ class UI extends Widget
             fields: {"/path": "bookmark_new_illust_r18.php"},
             defaults: {"/path": "bookmark_new_illust.php"},
         });
+
+        dataSource.setupHideBookmarked(this.root);
     }
 }

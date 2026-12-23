@@ -1,4 +1,4 @@
-import DataSource from '/vview/sites/data-source.js';
+import DataSource, { createHideBookmarkedButton } from '/vview/sites/data-source.js';
 import Widget from '/vview/widgets/widget.js';
 import { helpers } from '/vview/misc/helpers.js';
 
@@ -8,6 +8,7 @@ export default class DataSources_CompletedRequests extends DataSource
     get pageTitle() { return "Completed requests"; };
     getDisplayingText() { return "Completed requests"; }
     get ui() { return UI; }
+    get canHideBookmarked() { return true; }
     get supportsStartPage() { return true; }
 
     async loadPageInternal(page)
@@ -85,6 +86,8 @@ class UI extends Widget
                         ${ helpers.createBoxLink({label: "All-ages only", popup: "Show only all-ages works",             dataType: "completed-requests-safe" }) }
                         ${ helpers.createBoxLink({label: "R18 only",      popup: "Show only R18 works",                  dataType: "completed-requests-r18", classes: ["r18"] }) }
                     </div>
+
+                    ${ createHideBookmarkedButton() }
                 </div>
             </div>
         `});
@@ -95,6 +98,8 @@ class UI extends Widget
         dataSource.setItem(this.root, { type: "completed-requests-all", fields: {mode: "all"}, defaults: {mode: "all"}});
         dataSource.setItem(this.root, { type: "completed-requests-safe", fields: {mode: "safe"}, defaults: {mode: "all"}});
         dataSource.setItem(this.root, { type: "completed-requests-r18", fields: {mode: "r18"}, defaults: {mode: "all"}});
+
+        dataSource.setupHideBookmarked(this.root);
 
         let urlFormat = "request/complete/type";
         dataSource.setItem(this.root, { urlFormat: urlFormat, type: "completed-requests-illust", fields: {"/type": "illust"} });

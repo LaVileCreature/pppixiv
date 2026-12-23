@@ -25,6 +25,9 @@ export default class DataSource extends EventTarget
 
         // A map from pages that failed to load to their Error.  These aren't loaded again automatically.
         this.failedPages = new Map();
+
+        // A map from media IDs to whether they were bookmarked when we first saw them.  See _wasBookmarked.
+        this._bookmarkedMediaIds = new Map();
     }
 
     async init()
@@ -89,6 +92,8 @@ export default class DataSource extends EventTarget
     get searchUrl() { return this.url; }
 
     // If the user is filtering results, return the URL to view this without the filters.  Otherwise, return null.
+    //
+    // This is for filters that change what the server returns, and not ones that hide works that we loaded.
     get urlWithoutFilters() { return null; }
 
     // This returns the widget class that can be instantiated for this data source's UI.
@@ -677,12 +682,44 @@ export default class DataSource extends EventTarget
     // that only show a work that the user picked.
     get allowHidingWorks() { return true; }
 
+    // Return true if the user can hide works they've already bookmarked in this list.  If this is true, the UI
+    // should use setupHideBookmarked.
+    get canHideBookmarked() { return false; }
+
+    // Return true if works that are already bookmarked are hidden.
+    get hidesBookmarked() { return this.canHideBookmarked && this.args.hash.get("hide-bookmarked") == "1"; }
+
+    // Set up the button from createHideBookmarkedButton.
+    setupHideBookmarked(root)
+    {
+        this.setItem(root, { type: "hide-bookmarked", toggle: true, fields: {"#hide-bookmarked": "1"} });
+        root.querySelector("[data-type='hide-bookmarked']").hidden = !this.canHideBookmarked;
+    }
+
     // Return a function that returns true if a media ID shouldn't be shown, or null if nothing is hidden.
     // See Muting.getHiddenFilter.
     getHiddenFilter()
     {
         let isHidden = this.allowHidingWorks? ppixiv.muting.getHiddenFilter({ viewingUserId: this.viewingUserId }):null;
-        return isHidden && ((mediaId) => isHidden(ppixiv.mediaCache.getMediaInfoSync(mediaId, { full: false })));
+        let { hidesBookmarked } = this;
+        if(!isHidden && !hidesBookmarked)
+            return null;
+
+        return (mediaId) =>
+        {
+            let mediaInfo = ppixiv.mediaCache.getMediaInfoSync(mediaId, { full: false });
+            return !!isHidden?.(mediaInfo) || (hidesBookmarked && this._wasBookmarked(mediaId, mediaInfo));
+        };
+    }
+
+    // Return true if a work was already bookmarked the first time this was called for it.  This way, works don't
+    // disappear while they're being viewed if the user bookmarks them.
+    _wasBookmarked(mediaId, mediaInfo)
+    {
+        mediaId = helpers.mediaId.getMediaIdFirstPage(mediaId);
+        if(mediaInfo != null && !this._bookmarkedMediaIds.has(mediaId))
+            this._bookmarkedMediaIds.set(mediaId, mediaInfo.bookmarkData != null);
+        return this._bookmarkedMediaIds.get(mediaId) ?? false;
     }
 
     // Data sources with the newest works first call this when they load a page, before returning it.  key
@@ -800,6 +837,33 @@ export default class DataSource extends EventTarget
         return next? this.idList.getFirstMediaIdToView():this.idList.getLastMediaIdToView();
     }
 };
+
+// Return the button to hide bookmarked works, to put in a data source's UI.  See DataSource.setupHideBookmarked.
+export function createHideBookmarkedButton()
+{
+    return helpers.createBoxLink({
+        label: "Hide bookmarked",
+        popup: "Show or hide works you've already bookmarked",
+        dataType: "hide-bookmarked",
+    });
+}
+
+// The UI for lists that don't have any filters of their own.
+export class HideBookmarkedUI extends Widget
+{
+    constructor({ dataSource, ...options })
+    {
+        super({ ...options, template: `
+            <div>
+                <div class=box-button-row>
+                    ${ createHideBookmarkedButton() }
+                </div>
+            </div>
+        `});
+
+        dataSource.setupHideBookmarked(this.root);
+    }
+}
 
 // This is a base class for data sources that work by loading a regular Pixiv page
 // and scraping it.

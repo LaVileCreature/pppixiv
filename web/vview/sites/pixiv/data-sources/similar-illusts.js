@@ -3,7 +3,7 @@
 // We use this as an anchor page for viewing recommended illusts for an image, since
 // there's no dedicated page for this.
 
-import DataSource from '/vview/sites/data-source.js';
+import DataSource, { HideBookmarkedUI } from '/vview/sites/data-source.js';
 import { helpers } from '/vview/misc/helpers.js';
 
 export default class DataSource_SimilarIllusts extends DataSource
@@ -12,6 +12,8 @@ export default class DataSource_SimilarIllusts extends DataSource
     get pageTitle() { return "Similar Illusts"; }
     getDisplayingText() { return "Similar Illustrations"; }
     get estimatedItemsPerPage() { return 60; }
+    get ui() { return HideBookmarkedUI; }
+    get canHideBookmarked() { return true; }
 
     async _loadPageAsync(page, args)
     {

@@ -644,6 +644,7 @@ export default class SearchView extends Widget
     {
         let message = null, button = null;
         let error = this.dataSource?.failedPages.values().next().value;
+        let hiddenReason = this.dataSource?.hidesBookmarked? "hidden or already bookmarked":"hidden by your settings";
         if(this._showLoading)
             message = "Loading...";
         else if(error != null)
@@ -654,11 +655,11 @@ export default class SearchView extends Widget
         }
         else if(this._stoppedAtHiddenPages)
         {
-            message = "The next results are all hidden by your settings";
+            message = `The next results are all ${hiddenReason}`;
             button = "Keep looking";
         }
         else if(this._pagesWithThumbs?.size == 0 && this.dataSource?.idList.getFirstId() != null && this.dataSource.loadedAllPages)
-            message = "All results are hidden by your settings";
+            message = `All results are ${hiddenReason}`;
 
         this._loadStatusBox.hidden = message == null;
         this._loadStatusBox.querySelector(".message").innerText = message ?? "";

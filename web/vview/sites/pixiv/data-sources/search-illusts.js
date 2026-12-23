@@ -28,7 +28,7 @@
 // page and API, "/ajax/search/top/TAG".  It doesn't actually seem to be a rankings
 // page and just shows the same thing as the others with a different layout, so we
 // ignore this and treat it like "artworks".
-import DataSource from '/vview/sites/data-source.js';
+import DataSource, { createHideBookmarkedButton } from '/vview/sites/data-source.js';
 import Widget from '/vview/widgets/widget.js';
 import SavedSearchTags from '/vview/misc/saved-search-tags.js';
 import { TagSearchBoxWidget } from '/vview/widgets/tag-search-dropdown.js';
@@ -81,9 +81,7 @@ export default class DataSource_Search extends DataSource
         return mode == "hybrid" || (mode == "crawl" && this._searchTags)? mode:null;
     }
 
-    // Return true if we should leave out works the user has already bookmarked.  This is only
-    // supported by our popularity sort.
-    get _hideBookmarked() { return this.args.hash.get("hide-bookmarked") == "1"; }
+    get canHideBookmarked() { return true; }
 
     get hasNoResults()
     {
@@ -96,7 +94,7 @@ export default class DataSource_Search extends DataSource
 
     get urlWithoutFilters()
     {
-        if(!searchHasFilters(this.url) && !this._hideBookmarked)
+        if(!searchHasFilters(this.url) && !this.hidesBookmarked)
             return null;
         return getSearchUrlWithoutFilters(this.url, { sort: ppixiv.settings.get("new_search_sort") });
     }
@@ -265,10 +263,6 @@ export default class DataSource_Search extends DataSource
             // The recent crawl only looks at recent works, so don't add others.
             getIndexedWorks: mode == "hybrid"?
                 () => ppixiv.popularityIndexes.getWorksForSearch({ tags, params: this.url.searchParams }):null,
-
-            // Changes to this don't affect works that are already loaded, so works don't disappear.  Check
-            // bookmarkData first, since _hideBookmarked is slow and this can be called for a lot of works.
-            isHidden: ({ bookmarkData }) => bookmarkData != null && this._hideBookmarked,
         });
 
         if(mode == "hybrid" && unsupportedReason == "title-search")
@@ -437,7 +431,7 @@ class UI extends Widget
                     ${ helpers.createBoxLink({label: "# Bookmarks",    classes: ["bookmark-count-button", "premium-only"] }) }
                     ${ helpers.createBoxLink({label: "Time",    classes: ["time-ago-button"] }) }
                     ${ helpers.createBoxLink({label: "Hide AI",    popup: "Show or hide AI works",   dataType: "hide-ai" }) }
-                    ${ helpers.createBoxLink({label: "Hide bookmarked", popup: "Show or hide works you've bookmarked", dataType: "hide-bookmarked" }) }
+                    ${ createHideBookmarkedButton() }
                     ${ helpers.createBoxLink({label: "More filters",    classes: ["more-filters-button"] }) }
 
                     <div class=search-actions>
@@ -517,12 +511,7 @@ class UI extends Widget
             fields: {ai_type: "1"},
         });
 
-        dataSource.setItem(this.root, {
-            type: "hide-bookmarked",
-            toggle: true,
-            fields: {"#hide-bookmarked": "1"},
-        });
-        this.root.querySelector(`[data-type='hide-bookmarked']`).hidden = !usingPopularitySort;
+        dataSource.setupHideBookmarked(this.root);
 
         this.querySelector(".popularity-index-button").addEventListener("click", (e) => {
             e.preventDefault();

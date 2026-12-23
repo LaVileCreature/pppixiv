@@ -10,7 +10,7 @@
 //
 // For some reason, Pixiv only allows viewing either public or private bookmarks,
 // and has no way to just view all bookmarks.
-import DataSource, { TagDropdownWidget } from '/vview/sites/data-source.js';
+import DataSource, { createHideBookmarkedButton, TagDropdownWidget } from '/vview/sites/data-source.js';
 import Widget from '/vview/widgets/widget.js';
 import { DropdownMenuOpener } from '/vview/widgets/dropdown.js';
 import { helpers } from '/vview/misc/helpers.js';
@@ -19,6 +19,9 @@ export class DataSource_BookmarksBase extends DataSource
 {
     get name() { return "bookmarks"; }
     get ui() { return UI; }
+
+    // Everything in the user's own bookmarks is bookmarked.
+    get canHideBookmarked() { return !this.viewingOwnBookmarks(); }
   
     constructor(args)
     {
@@ -516,6 +519,8 @@ class UI extends Widget
                 ${ helpers.createBoxLink({ popup: "Shuffle", icon: "shuffle",   dataType: "order-shuffle" }) }
 
                 ${ helpers.createBoxLink({label: "All bookmarks",    popup: "Bookmark tags",  icon: "ppixiv:tag", classes: ["bookmark-tag-button"] }) }
+
+                ${ createHideBookmarkedButton() }
             </div>
         `});
 
@@ -531,6 +536,8 @@ class UI extends Widget
 
         // Refresh the displayed label in case we didn't have it when we created the widget.
         this.dataSource.addEventListener("updated", () => this.tagDropdown.setButtonPopupHighlight(), this._signal);
+
+        dataSource.setupHideBookmarked(this.root);
 
         // The public/private button only makes sense when viewing your own bookmarks.
         let publicPrivateButtonContainer = this.querySelector(".bookmark-type");

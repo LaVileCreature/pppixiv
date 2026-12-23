@@ -147,3 +147,30 @@ test("only missing works are remembered permanently", () => {
     errors.clearTemporary();
     assert.ok(errors.has("1") && !errors.has("2"));
 });
+
+test("bookmarked works can be hidden", async(t) => {
+    let bookmarkData = { "illust:1-0": { id: "1" }, "illust:2-0": null };
+    let getMediaInfoSync = (mediaId) => mediaId in bookmarkData? { bookmarkData: bookmarkData[mediaId] }:null;
+    t.mock.method(ppixiv.mediaCache, "getMediaInfoSync", getMediaInfoSync);
+
+    class BookmarkableDataSource extends TestDataSource
+    {
+        get canHideBookmarked() { return true; }
+    }
+
+    let dataSource = new BookmarkableDataSource();
+    assert.equal(dataSource.getHiddenFilter(), null);
+
+    dataSource.url = new URL("https://www.pixiv.net/#ppixiv?hide-bookmarked=1");
+    let getHidden = () => ["illust:1-0", "illust:1-2", "illust:2-0", "user:3"].filter(dataSource.getHiddenFilter());
+    assert.deepEqual(getHidden(), ["illust:1-0", "illust:1-2"]);
+
+    // Bookmarking or unbookmarking a work doesn't change the list while the user is looking at it.
+    bookmarkData = { "illust:1-0": null, "illust:2-0": { id: "2" } };
+    assert.deepEqual(getHidden(), ["illust:1-0", "illust:1-2"]);
+
+    // This isn't used in lists that don't support it, like the user's own bookmarks.
+    let otherDataSource = new TestDataSource();
+    otherDataSource.url = dataSource.url;
+    assert.equal(otherDataSource.getHiddenFilter(), null);
+});

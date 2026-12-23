@@ -7,7 +7,7 @@
 //
 // We prefer to link to the /artworks page, but we handle /users/# as well.
 
-import DataSource, { PaginateMediaIds, TagDropdownWidget } from '/vview/sites/data-source.js';
+import DataSource, { createHideBookmarkedButton, PaginateMediaIds, TagDropdownWidget } from '/vview/sites/data-source.js';
 import Widget from '/vview/widgets/widget.js';
 import SavedSearchTags from '/vview/misc/saved-search-tags.js';
 import PopularityPages, { setupRankDropdown } from '/vview/sites/pixiv/data-sources/popularity-pages.js';
@@ -18,6 +18,7 @@ export default class DataSources_Artist extends DataSource
 {
     get name() { return "artist"; }
     get ui() { return UI; }
+    get canHideBookmarked() { return true; }
 
     constructor({url, ...args})
     {
@@ -440,6 +441,7 @@ class UI extends Widget
                     ${ helpers.createBoxLink({label: "Newest",         classes: ["sort-button"] }) }
                     ${ helpers.createBoxLink({label: "Rank by",        classes: ["rank-button"] }) }
                     ${ helpers.createBoxLink({label: "Tags",     popup: "Tags", icon: "ppixiv:tag", classes: ["member-tags-button"] }) }
+                    ${ createHideBookmarkedButton() }
                 </div>
             </div>
         `});
@@ -450,6 +452,8 @@ class UI extends Widget
             // Refresh the displayed label in case we didn't have it when we created the widget.
             this.tagDropdown.setButtonPopupHighlight();
         }, this._signal);
+
+        dataSource.setupHideBookmarked(this.root);
 
         let urlFormat = "users/id/type/tag";
         dataSource.setupDropdown(this.querySelector(".search-type-button"), [{

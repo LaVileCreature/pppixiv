@@ -104,9 +104,6 @@ export default class PopularityPages
         // registered for the results.  Returns { mediaIds, popularMediaIds, lastPage }.
         fetchPage,
 
-        // Return true if a work should be left out, in addition to ones that are always hidden.
-        isHidden=(mediaInfo) => false,
-
         // Get works from popularity indexes: getIndexedWorks({ signal }).  This is the same as PopularitySort's
         // getKnownWorks, but works are in the format in popularity-index.js.
         getIndexedWorks=null,
@@ -116,7 +113,6 @@ export default class PopularityPages
     })
     {
         this._dataSource = dataSource;
-        this._isHidden = isHidden;
         this._abort = new AbortController();
         this._rank = getRank(dataSource);
 
@@ -429,6 +425,7 @@ export default class PopularityPages
         let viewingUserId = this._dataSource.viewingUserId;
         let isHiddenBySettings = ppixiv.muting.getHiddenFilter({ viewingUserId });
         let isMuted = ppixiv.muting.getMutedFilter({ viewingUserId });
+        let { hidesBookmarked } = this._dataSource;
         let works = [];
         for(let mediaId of mediaIds)
         {
@@ -438,10 +435,10 @@ export default class PopularityPages
 
             // Leave out muted works, so we don't look up bookmark counts for them.  If we're viewing an
             // artist, only do this for muted tags.
-            let { illustId, createDate } = mediaInfo;
+            let { illustId, createDate, bookmarkData } = mediaInfo;
             works.push({
                 illustId, mediaId, createDate,
-                hidden: isMuted(mediaInfo) || isHiddenBySettings?.(mediaInfo) || this._isHidden(mediaInfo),
+                hidden: isMuted(mediaInfo) || isHiddenBySettings?.(mediaInfo) || (hidesBookmarked && bookmarkData != null),
             });
         }
         return works;
@@ -453,6 +450,7 @@ export default class PopularityPages
         let bookmarkCounts = getBookmarkCounts();
         let isMuted = ppixiv.muting.getMutedFilter();
         let isHiddenBySettings = ppixiv.muting.getHiddenFilter();
+        let { hidesBookmarked } = this._dataSource;
         let works = [];
         for(let work of indexedWorks)
         {
@@ -462,7 +460,7 @@ export default class PopularityPages
             // If we've already loaded this work, what we know about it is newer.
             let mediaInfo = ppixiv.mediaCache.getMediaInfoSync(mediaId, { full: false }) ??
                 { illustId, createDate, tagList: tags, userId, aiType, bookmarkData: bookmarked? { }:null };
-            if(isMuted(mediaInfo) || isHiddenBySettings?.(mediaInfo) || this._isHidden(mediaInfo))
+            if(isMuted(mediaInfo) || isHiddenBySettings?.(mediaInfo) || (hidesBookmarked && mediaInfo.bookmarkData != null))
                 continue;
 
             works.push({

@@ -1,10 +1,12 @@
-import DataSource from '/vview/sites/data-source.js';
+import DataSource, { HideBookmarkedUI } from '/vview/sites/data-source.js';
 import { helpers } from '/vview/misc/helpers.js';
 
 // /user/#/series/#
 export default class DataSource_MangaPages extends DataSource
 {
     get name() { return "series"; }
+    get ui() { return HideBookmarkedUI; }
+    get canHideBookmarked() { return true; }
 
     constructor(args)
     {

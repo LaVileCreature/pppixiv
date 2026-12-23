@@ -8,7 +8,7 @@
 // than using our current date, since it makes sure we have the same view of time as
 // the search results.
 
-import DataSource from '/vview/sites/data-source.js';
+import DataSource, { createHideBookmarkedButton } from '/vview/sites/data-source.js';
 import Widget from '/vview/widgets/widget.js';
 import { DropdownMenuOpener } from '/vview/widgets/dropdown.js';
 import { helpers } from '/vview/misc/helpers.js';
@@ -19,6 +19,7 @@ export default class DataSource_Rankings extends DataSource
     get pageTitle() { return "Rankings"; }
     getDisplayingText() { return "Rankings"; }
     get ui() { return UI; }
+    get canHideBookmarked() { return true; }
 
     // This gives a tiny number of results per page on mobile.
     get estimatedItemsPerPage() { return ppixiv.mobile? 18:50; }
@@ -202,6 +203,8 @@ class UI extends Widget
                 </div>
 
                 <div class="box-button-row modes"></div>
+
+                ${ createHideBookmarkedButton() }
             </div>
         `});
 
@@ -209,6 +212,8 @@ class UI extends Widget
 
         dataSource.addEventListener("updated", () => this.refreshDates(), this._signal);
         this.refreshDates();
+
+        dataSource.setupHideBookmarked(this.root);
 
         /*
          * Pixiv has a fixed list of rankings, but it displays them as a set of buttons
