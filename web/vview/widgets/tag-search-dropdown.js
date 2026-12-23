@@ -14,7 +14,7 @@ import { helpers } from '/vview/misc/helpers.js';
 const maxAutoChecks = 10;
 const autoCheckInterval = 6*60*60*1000;
 
-// Saved searches that couldn't be checked, and when that happened.
+// Saved searches that couldn't be checked, and when that happened.  These are checked last the next time.
 const failedChecks = new Map();
 
 // Handle showing the search history and tag edit dropdowns.
@@ -1075,6 +1075,8 @@ class TagSearchDropdownWidget extends widget
 
         let check = this._runningCheck = { isAutomatic };
         let isStopped = () => this.hasShutdown || this._runningCheck != check;
+        let failuresInARow = 0;
+        searches = searches.toSorted((lhs, rhs) => (failedChecks.get(lhs) ?? 0) - (failedChecks.get(rhs) ?? 0));
         try {
             for(let [idx, tags] of searches.entries())
             {
@@ -1097,14 +1099,18 @@ class TagSearchDropdownWidget extends widget
                     console.log(`Couldn't check ${tags}:`, e);
                     this._setNewCount(tags, oldCount);
 
-                    // Stop if something goes wrong, since the rest probably won't work either.  Try again the next
-                    // time the search box is opened, but not with this one first, in case it's the only problem.
+                    // If this search is the only problem, continue with the others.  If the next one fails too, stop,
+                    // since the rest probably won't work either.
                     failedChecks.set(tags, Date.now());
                     if(!isAutomatic)
                         ppixiv.message.show(`Couldn't check for new works: ${e.message}`);
-                    return;
+                    if(++failuresInARow == 2)
+                        return;
+                    continue;
                 }
 
+                failuresInARow = 0;
+                failedChecks.delete(tags);
                 if(!isAutomatic && count.count == 0)
                     count = { ...count, message: "Nothing new" };
                 this._setNewCount(tags, count);
@@ -1499,8 +1505,11 @@ class TagSearchDropdownWidget extends widget
         let getNodes = (row) => [row, ...getFocusableNodes(row)];
         let idx = getNodes(row).indexOf(focus);
         let isSection = row.classList.contains("tag-section");
+        let isSameSection = (section) => section.groupName === row.groupName &&
+            section.classList.contains("autocomplete") == row.classList.contains("autocomplete");
         return () => {
-            let newRow = isSection? this._getSectionHeaderForGroup(row.groupName):this.getEntryForTag(row.dataset.tag);
+            let newRow = isSection? [...this._inputDropdownContents.querySelectorAll(".tag-section")].find(isSameSection):
+                this.getEntryForTag(row.dataset.tag);
             if(newRow != null)
                 (getNodes(newRow)[idx] ?? newRow).focus({ preventScroll: true });
         };
