@@ -50,7 +50,7 @@ export default class MoreOptionsDropdown extends IllustWidget
                 return new MenuOptionButton({
                     ...sharedOptions,
                     label: "Similar illustrations",
-                    icon: "ppixiv:suggestions",
+                    icon: "image_search",
                     requiresImage: true,
                     onclick: () => {
                         this.parent.hide();
@@ -65,7 +65,7 @@ export default class MoreOptionsDropdown extends IllustWidget
                 return new MenuOptionButton({
                     ...sharedOptions,
                     label: "Similar artists",
-                    icon: "ppixiv:suggestions",
+                    icon: "person_search",
                     requiresUser: true,
                     onclick: () => {
                         this.parent.hide();
@@ -80,7 +80,7 @@ export default class MoreOptionsDropdown extends IllustWidget
                 return new MenuOptionButton({
                     ...sharedOptions,
                     label: "Similar images",
-                    icon: "ppixiv:suggestions",
+                    icon: "image_search",
                     requiresImage: true,
                     onclick: () => {
                         this.parent.hide();
@@ -99,7 +99,7 @@ export default class MoreOptionsDropdown extends IllustWidget
                 return new MenuOptionButton({
                     ...sharedOptions,
                     label: "Similar bookmarks",
-                    icon: "ppixiv:suggestions",
+                    icon: "collections_bookmark",
                     requiresImage: true,
                     onclick: () => {
                         this.parent.hide();

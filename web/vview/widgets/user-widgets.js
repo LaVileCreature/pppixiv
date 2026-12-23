@@ -875,7 +875,7 @@ class FollowWidget extends Widget
             ["contact-link"]: "mat:mail",
             ["following-link"]: "mat:visibility",
             ["bookmarks-link"]: "mat:star",
-            ["similar-artists"]: "ppixiv:suggestions",
+            ["similar-artists"]: "mat:person_search",
             ["mute"]: "block",
         };
 

@@ -75,7 +75,7 @@ export default class ContextMenu extends Widget
                     </div>
                     <div class=button-block>
                         <div class="button button-more enabled" data-popup="More...">
-                            ${ helpers.createIcon("settings") }
+                            ${ helpers.createIcon("more_horiz") }
                         </div>
                     </div>
                 </div>

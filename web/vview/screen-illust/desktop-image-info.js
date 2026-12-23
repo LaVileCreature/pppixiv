@@ -104,19 +104,19 @@ export default class DesktopImageInfo extends Widget
 
             <a class="similar-illusts-button popup pixiv-only" data-popup="Similar illustrations" href=#>
                 <div class=icon-button>
-                    ${ helpers.createIcon("ppixiv:suggestions") }
+                    ${ helpers.createIcon("image_search") }
                 </div>
             </a>
 
             <a class="similar-artists-button popup pixiv-only" data-popup="Similar artists" href=#>
                 <div class=icon-button>
-                    ${ helpers.createIcon("ppixiv:suggestions") }
+                    ${ helpers.createIcon("person_search") }
                 </div>
             </a>
 
             <a class="similar-bookmarks-button popup pixiv-only" data-popup="Similar bookmarks" href=#>
                 <div class=icon-button>
-                    ${ helpers.createIcon("ppixiv:suggestions") }
+                    ${ helpers.createIcon("collections_bookmark") }
                 </div>
             </a>
 
@@ -127,6 +127,8 @@ export default class DesktopImageInfo extends Widget
             </div>
         </div>
         <div class=post-info>
+            <div class=bookmark-count hidden></div>
+            <div class=like-count hidden></div>
             <div class="post-age popup" hidden></div>
             <div class=image-info hidden></div>
             <div class=page-count hidden></div>
@@ -464,6 +466,11 @@ export default class DesktopImageInfo extends Widget
             node.innerText = text;
             node.hidden = text == "";
         };
+
+        // These aren't known until the full info is loaded.
+        let countText = (count, name) => count == null? "":`${count.toLocaleString()} ${name}${count == 1? "":"s"}`;
+        setInfo(".bookmark-count", countText(mediaInfo.bookmarkCount, "bookmark"));
+        setInfo(".like-count", countText(mediaInfo.likeCount, "like"));
 
         let seconds_old = (new Date() - new Date(mediaInfo.createDate)) / 1000;
         setInfo(".post-age", helpers.strings.ageToString(seconds_old));

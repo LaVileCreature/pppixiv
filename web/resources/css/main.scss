@@ -801,12 +801,9 @@ input, textarea, [contenteditable] {
             vertical-align: top;
         }
         
+        // These are in .post-info instead, since they don't fit under the buttons.
         .button.button-bookmark .count,
-        .button.button-like .count
-        {
-            top: calc(100% - 11px);
-            pointer-events: none;
-        }
+        .button.button-like .count { display: none; }
     }
 }
 
@@ -2827,15 +2824,22 @@ svg.heart-image .delete {
         }
     }
 
+    // The heart is a gray outline, and red when bookmarked.
+    //
     // These are !important to override the default white coloring in the context
     // menu.
     svg {
-        color: #400 !important;
+        color: #666 !important;
+    }
+
+    &:not(.bookmarked) svg .heart {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2.5px;
     }
 
     &.enabled svg {
-        color: #800 !important;
-        stroke: none;
+        color: #bbb !important;
     }
     &.bookmarked svg {
         color: #f00 !important;
@@ -2844,7 +2848,6 @@ svg.heart-image .delete {
     @media(hover: hover) {
         &.enabled:hover svg {
             color: #f00 !important;
-            stroke: none;
         }
     }
 }
