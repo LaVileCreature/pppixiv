@@ -442,8 +442,16 @@ export default class ContextMenu extends Widget
 
     _onKeyEvent = (e) =>
     {
-        if(e.repeat)
+        // Zooming continues while its key is held.  Other hotkeys only happen once, but don't let the browser have
+        // the repeated events, or holding Ctrl-S would also open its save dialog.
+        if(e.repeat && helpers.isZoomHotkey(e) == null)
+        {
+            if(e.code == this._handledKey)
+                e.preventDefault();
             return;
+        }
+
+        this._handledKey = null;
 
         // Don't eat inputs if we're inside an input.
         if(e.target.closest("input, textarea, [contenteditable]"))
@@ -456,6 +464,7 @@ export default class ContextMenu extends Widget
         // Let the subclass handle events.
         if(this._handleKeyEvent(e))
         {
+            this._handledKey = e.code;
             e.preventDefault();
             e.stopPropagation();
             return;
