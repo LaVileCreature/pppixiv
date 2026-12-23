@@ -18,6 +18,11 @@ export class DropdownBoxOpener extends Actor
         if(opener == null)
             return false;
 
+        // Return the focus to the button if it's inside the dropdown.  Do this first, since focusing the search
+        // box would open it again.
+        if(opener._dropdown?.root.contains(document.activeElement))
+            opener.button.focus({ preventScroll: true });
+
         opener.visible = false;
         return true;
     }
@@ -213,6 +218,8 @@ export class DropdownBoxOpener extends Actor
 
             if(this.closeOnClickInside)
                 this._dropdown.root.addEventListener("click", this.boxClicked);
+            if(!asDialog && !this.button.matches("input"))
+                this._dropdown.root.addEventListener("keydown", this._dropdownKeydown);
         }
         else
         {
@@ -241,6 +248,23 @@ export class DropdownBoxOpener extends Actor
         }
 
         this.onvisibilitychanged(this);
+    }
+
+    // Dropdowns are at the end of the document.  When the user tabs out of one, close it and continue from its
+    // button.
+    _dropdownKeydown = (e) =>
+    {
+        if(e.key != "Tab" || this._dropdown == null)
+            return;
+
+        let nodes = getFocusableNodes(this._dropdown.root);
+        if(e.target != nodes.at(e.shiftKey? 0:-1))
+            return;
+
+        // This focuses the button.  When moving forwards, let the browser continue to whatever is after it.
+        this.visible = false;
+        if(e.shiftKey)
+            e.preventDefault();
     }
 
     // If this was opened from the search UI, set .force-open on it while any of its dropdowns are open, so it

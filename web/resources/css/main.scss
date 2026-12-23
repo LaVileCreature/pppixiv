@@ -2516,7 +2516,8 @@ body.hide-r18g .r18g { display: none; }
     will-change: opacity, transform;
     transition:
         opacity ease 0.15s,
-        transform ease 0.15s;
+        transform ease 0.15s,
+        visibility 0.15s;
     --context-menu-bg-color: #000;
 
     // Most of this can just scale based on the size of the button, but we need to set the icon
@@ -2528,6 +2529,7 @@ body.hide-r18g .r18g { display: none; }
     {
         display: inherit;
         opacity: 0;
+        visibility: hidden; // don't allow tabbing to buttons while hidden
         pointer-events: none;
         transform: scale(.85);
     }

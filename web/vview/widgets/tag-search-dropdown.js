@@ -7,7 +7,7 @@ import { createTagLink } from '/vview/widgets/tag-list-widget.js';
 import { getNewestSearchUrl, getNewWorksKeys, getSearchRequest, getSearchResults } from '/vview/sites/pixiv/search-request.js';
 import { describeFilters, getSavedSearchUrl, getSearchFilters } from '/vview/misc/saved-search-filters.js';
 import { TagDropdownWidget } from '/vview/sites/data-source.js';
-import { getFocusableNodes, makeButtonFocusable } from '/vview/misc/keyboard-focus.js';
+import KeyboardFocus, { getFocusableNodes, makeButtonFocusable } from '/vview/misc/keyboard-focus.js';
 import { helpers } from '/vview/misc/helpers.js';
 
 // When the search box is opened, check for new works in this many saved searches that weren't checked for this long.
@@ -50,6 +50,10 @@ export class TagSearchBoxWidget extends widget
         this.querySelector(".edit-search-button").addEventListener("click", (e) => {
             this._dropdownOpener.visible = true;
             this._dropdownOpener.dropdown.editing = !this._dropdownOpener.dropdown.editing;
+
+            // If this was pressed with the keyboard, let the user tab to the buttons.
+            if(KeyboardFocus.active)
+                this._inputElement.focus();
         });
 
         this._dropdownOpener = new DropdownBoxOpener({
@@ -92,18 +96,30 @@ export class TagSearchBoxWidget extends widget
             createDropdown: ({...options}) => new RelatedTagDropdown({ dataSource, ...options }),
         });
 
-        // Show the dropdown when the input box is focused.
-        this._inputElement.addEventListener("focus", () => this._dropdownOpener.visible = true, true);
+        // Show the dropdown when the input box is focused, or if it's used again after closing the dropdown.
+        for(let type of ["focus", "click", "input"])
+            this._inputElement.addEventListener(type, () => this._dropdownOpener.visible = true);
 
-        // Escape closes the dropdown.
         this._inputElement.addEventListener("keydown", (e) => {
-            if(e.key != "Escape" || helpers.isComposing(e))
+            if(helpers.isComposing(e))
                 return;
 
-            e.preventDefault();
-            e.stopPropagation();
-            this._dropdownOpener.visible = false;
-            this._inputElement.blur();
+            let { visible } = this._dropdownOpener;
+            if(e.key == "Escape")
+            {
+                // Close the dropdown first, and leave the search box if it's already closed.
+                e.preventDefault();
+                e.stopPropagation();
+                if(visible)
+                    this._dropdownOpener.visible = false;
+                else
+                    this._inputElement.blur();
+            }
+            else if((e.key == "ArrowDown" || e.key == "ArrowUp") && !visible)
+            {
+                e.preventDefault();
+                this._dropdownOpener.visible = true;
+            }
         });
 
         // Search submission:
@@ -180,7 +196,7 @@ export class TagSearchBoxWidget extends widget
 
 class TagSearchDropdownWidget extends widget
 {
-    // onnavigate is called when a search is clicked and we should be closed.
+    // onnavigate is called when a search is clicked or the user leaves, and we should be closed.
     constructor({inputElement, savedPosition, onnavigate, textPrompt, confirmPrompt, ...options})
     {
         super({...options, template: `
@@ -224,6 +240,7 @@ class TagSearchDropdownWidget extends widget
         window.addEventListener("pp:popstate", this._selectCurrentSearch, { signal: this.shutdownSignal });
 
         this.root.addEventListener("click", this._dropdownClick);
+        this.root.addEventListener("keydown", this._dropdownKeydown);
 
         // Entries are links.  Don't let the browser drag them while we're moving them.
         this.root.addEventListener("dragstart", (e) => {
@@ -660,16 +677,35 @@ class TagSearchDropdownWidget extends widget
             break;
 
         case "Tab":
-            // The dropdown isn't beside the input in the document, so the browser won't go to it by itself.
-            let firstNode = e.shiftKey? null:getFocusableNodes(this._inputDropdownContents)[0];
-            if(firstNode != null)
-            {
-                e.preventDefault();
-                e.stopImmediatePropagation();
-                firstNode.focus();
-            }
+            this._moveFocus(e);
             break;
         }
+    }
+
+    _dropdownKeydown = (e) =>
+    {
+        if(e.key == "Tab")
+            this._moveFocus(e);
+    }
+
+    // Move the focus when tab is pressed.  The dropdown is between the input and whatever is after it, but it isn't
+    // there in the document, so the browser can't do this by itself.
+    _moveFocus(e)
+    {
+        let nodes = getFocusableNodes(this.root);
+        let idx = nodes.indexOf(e.target);
+        let leaving = e.target == this._inputElement? (e.shiftKey || nodes.length == 0):(!e.shiftKey && idx == nodes.length-1);
+        if(leaving)
+        {
+            // Close, and let the browser move from the input.
+            this._inputElement.focus();
+            this._onnavigate();
+            return;
+        }
+
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        (nodes[idx + (e.shiftKey? -1:+1)] ?? this._inputElement).focus();
     }
 
     _inputSelectionChange = (e) =>
