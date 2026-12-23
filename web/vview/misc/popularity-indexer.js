@@ -117,6 +117,7 @@ export default class PopularityIndexer
         this._index = index;
         this._progress = progress;
         this._works = works;
+        this._worksToSave = new Map();
         this._fetchPage = fetchPage;
         this._getCounts = getCounts;
         this._getViewCount = getViewCount;
@@ -174,6 +175,10 @@ export default class PopularityIndexer
         this._unsavedCount = 0;
         this._recount = null;
         signal?.throwIfAborted();
+
+        // If we stopped because we couldn't save, don't continue until we can.
+        if(this._worksToSave.size > 0)
+            await this._saveProgress([]);
 
         await this._loadTotals({ signal });
 
@@ -404,8 +409,13 @@ export default class PopularityIndexer
 
     async _saveProgress(works)
     {
+        // If this fails, keep these so we'll try to save them again.
+        for(let work of works)
+            this._worksToSave.set(work.illustId, work);
+
         this._progress.workCount = this._works.size;
-        await this._save({ works, progress: this._progress });
+        await this._save({ works: [...this._worksToSave.values()], progress: this._progress });
+        this._worksToSave.clear();
         this._onStatus();
     }
 }

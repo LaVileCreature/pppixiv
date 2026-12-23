@@ -100,6 +100,7 @@ function makeSite(searches, { index={}, maxPages=1000, progress=null, works=new 
     let site = {
         time: startTime, requests: [], counted: [], saves: 0, counts: new Map(), works, index,
         progress: progress ?? createIndexProgress(index), beforeFetch: async() => { }, beforeCount: async() => { },
+        beforeSave: async() => { }, savedWorks: new Set(),
     };
     let getDate = (daysAgo) => new Date(startTime - daysAgo*day).toISOString();
     for(let [id, , count] of Object.values(searches).flat())
@@ -131,6 +132,10 @@ function makeSite(searches, { index={}, maxPages=1000, progress=null, works=new 
             return new Map(works.map(({ illustId }) => [illustId, site.counts.get(illustId) ?? null]));
         },
         save: async({ works, progress }) => {
+            await site.beforeSave();
+            for(let { illustId } of works)
+                site.savedWorks.add(illustId);
+
             // Make sure everything can be stored.
             site.saved = structuredClone(progress);
             site.saves++;
@@ -215,6 +220,28 @@ test("an interrupted index continues where it was", async() => {
     assert.deepEqual(next.requests, ["1000/3", "1000/4"]);
     assert.equal(next.works.size, 200);
     assert.equal(next.counted.length, 80);
+});
+
+test("works that couldn't be saved are saved later", async() => {
+    let site = makeSite({ 1000: range(1, 300, (i) => i, 1500) }, { progress: sourcesFor(1000) });
+    let saves = 0;
+    let failWhen = (fails) => site.beforeSave = async() => { if(fails(++saves)) throw new Error("Full"); };
+    failWhen((count) => count == 2);
+    await assert.rejects(site.indexer.run(), /Full/);
+    assert.equal(site.savedWorks.size, 60);
+
+    // Don't look for more until there's space again.
+    failWhen(() => true);
+    let position = JSON.stringify(site.progress);
+    let requestCount = site.requests.length;
+    await assert.rejects(site.indexer.run(), /Full/);
+    assert.equal(JSON.stringify(site.progress), position);
+    assert.equal(site.requests.length, requestCount);
+
+    failWhen(() => false);
+    await site.indexer.run();
+    assert.equal(site.savedWorks.size, 300);
+    assert.deepEqual(site.requests.slice(requestCount), ["1000/3", "1000/4", "1000/5"]);
 });
 
 test("if counts are paused, wait and count the works that were missed", async() => {

@@ -249,7 +249,13 @@ export default class PopularityIndexDialog extends DialogWidget
         let { index, totals } = this._estimate;
         this._estimate = null;
         this._showEstimate("Added below.");
-        await ppixiv.popularityIndexes.add(index, { totals });
+        try {
+            await ppixiv.popularityIndexes.add(index, { totals });
+        } catch(e) {
+            console.error("Couldn't add a popularity index:", e);
+            this._showEstimate(`Couldn't create the index: ${e.message ?? e}`, { error: true });
+            return;
+        }
         await this._refreshIndexes();
     }
 
@@ -342,18 +348,24 @@ class IndexRow extends Widget
         url.hash = "#ppixiv?popsort=hybrid";
         this.querySelector(".show-button").href = url;
 
+        // This can fail if there's no space left.
+        let onerror = (e) => {
+            console.error("Couldn't change a popularity index:", e);
+            ppixiv.message.show(`Couldn't change the index: ${e.message ?? e}`);
+        };
+
         this.querySelector(".toggle-button").addEventListener("click", (e) => {
             e.preventDefault();
-            this._toggle();
+            this._toggle().catch(onerror);
         });
         this.querySelector(".delete-button").addEventListener("click", (e) => {
             e.preventDefault();
-            this._delete();
+            this._delete().catch(onerror);
         });
 
         this._autoUpdate = this.querySelector(".auto-update select");
         this._autoUpdate.addEventListener("change", () => {
-            ppixiv.popularityIndexes.setAutoUpdate(this._index.id, this._autoUpdate.value || null);
+            ppixiv.popularityIndexes.setAutoUpdate(this._index.id, this._autoUpdate.value || null).catch(onerror);
         });
     }
 
