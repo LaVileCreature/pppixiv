@@ -1032,6 +1032,7 @@ body.hide-r18g .r18g { display: none; }
 // ppixiv.dropdown_box_opener:
 .dropdown-box {
     position: absolute;
+    max-width: 100%;
     overflow-x: hidden;
     overflow-y: auto;
     border: 1px solid var(--frame-border-color);
@@ -1901,6 +1902,7 @@ body.hide-r18g .r18g { display: none; }
             > .explanation {
                 font-size: 85%;
                 color: #bbb;
+                white-space: normal;
             }
         }
     }
@@ -2012,6 +2014,8 @@ body.hide-r18g .r18g { display: none; }
     html.phone & .filter-group {
         grid-template-columns: 1fr;
         gap: 0.25em;
+
+        .box-button-row { justify-content: start; }
     }
 }
 

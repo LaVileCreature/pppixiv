@@ -304,6 +304,10 @@ export class DropdownBoxOpener extends Actor
             buttonParent = buttonParent.offsetParent;
         }
 
+        // Get the width of the box while it's at the left, so it isn't narrower because of where it was before.
+        this._dropdown.root.style.left = "0";
+        this._boxWidth = this._dropdown.root.offsetWidth;
+
         // Use getBoundingClientRect to figure out the position, since it works
         // correctly with CSS transforms.  Figure out how far off we are and move
         // by that amount.  This works regardless of what our relative position is.
@@ -316,9 +320,11 @@ export class DropdownBoxOpener extends Actor
         // If the right edge of the box is offscreen, push the box left.  Leave a bit of
         // padding on desktop, so the dropdown isn't flush with the edge of the window.
         // On mobile, allow the box to be flush with the edge.
+        //
+        // Don't use innerWidth, since mobile browsers increase it if the box is offscreen.
         let padding = window.ppixiv?.mobile? 0:4;
         let rightEdge = x + this._boxWidth;
-        x -= Math.max(rightEdge - (window.innerWidth - padding), 0);
+        x -= Math.max(rightEdge - (document.documentElement.clientWidth - padding), 0);
 
         // Don't push the left edge past the left edge of the screen.
         x = Math.max(x, 0);
