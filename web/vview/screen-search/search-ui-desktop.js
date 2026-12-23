@@ -172,10 +172,7 @@ export default class DesktopSearchUI extends Widget
         let elementTitle = this.root.querySelector(".search-title");
         elementTitle.hidden = this.dataSource?.getDisplayingText == null;
         if(this.dataSource?.getDisplayingText != null)
-        {
-            let text = this.dataSource.getDisplayingText();
-            elementTitle.replaceChildren(text);
-        }
+            elementTitle.replaceChildren(...this.dataSource.getTitleNodes());
 
         if(this.toggleLocalNavigationButton)
         {

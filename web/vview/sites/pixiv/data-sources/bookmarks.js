@@ -297,6 +297,12 @@ export class DataSource_BookmarksBase extends DataSource
         return "Bookmarks";
     }
 
+    // The title for the user's own bookmarks already includes this.
+    get resultCount()
+    {
+        return this.viewingOwnBookmarks() || this.totalBookmarks == -1? null:this.totalBookmarks;
+    }
+
     getDisplayingText()
     {
         if(!this.viewingOwnBookmarks())
@@ -312,7 +318,7 @@ export class DataSource_BookmarksBase extends DataSource
         let displaying = "";
 
         if(this.totalBookmarks != -1)
-            displaying += this.totalBookmarks + " ";
+            displaying += this.totalBookmarks.toLocaleString() + " ";
 
         displaying += viewingAll? "Bookmark":
             privateBookmarks? "Private Bookmark":"Public Bookmark";

@@ -64,10 +64,7 @@ export default class SearchUIMobile extends Widget
         let elementTitle = this.querySelector(".search-title");
         elementTitle.hidden = this.dataSource?.getDisplayingText == null;
         if(this.dataSource?.getDisplayingText != null)
-        {
-            let text = this.dataSource?.getDisplayingText();
-            elementTitle.replaceChildren(text);
-        }
+            elementTitle.replaceChildren(...this.dataSource.getTitleNodes());
     }
 
     applyVisibility()

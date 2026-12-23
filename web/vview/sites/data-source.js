@@ -463,6 +463,33 @@ export default class DataSource extends EventTarget
         this.dispatchEvent(new Event("updated"));
     }
 
+    // The number of works in this list, or null if we don't know.
+    get resultCount() { return this._resultCount ?? null; }
+
+    _setResultCount(count)
+    {
+        if(count == null || count == this._resultCount)
+            return;
+
+        this._resultCount = count;
+        this.callUpdateListeners();
+    }
+
+    // Return the contents of the title above the list: what we're viewing, and how many works there are.
+    getTitleNodes()
+    {
+        let nodes = [this.getDisplayingText()];
+        let count = this.resultCount;
+        if(count != null)
+        {
+            let node = document.createElement("span");
+            node.classList.add("result-count");
+            node.textContent = `${count.toLocaleString()} ${count == 1? "work":"works"}`;
+            nodes.push(node);
+        }
+        return nodes;
+    }
+
     // Return info useful for the container's UI elements:
     //
     // {

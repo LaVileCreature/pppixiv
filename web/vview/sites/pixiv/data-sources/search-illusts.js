@@ -179,7 +179,11 @@ export default class DataSource_Search extends DataSource
 
         let { url, args, excludedTags } = this._getSearchRequest({ tags, page });
         let result = await helpers.pixivRequest.getOrThrow(url, args);
-        let { data: illusts, lastPage } = this._handleSearchResult(result, { excludedTags });
+        let { data: illusts, lastPage, total } = this._handleSearchResult(result, { excludedTags });
+
+        // We don't know how many works are left out if we're excluding tags ourself.
+        if(excludedTags.length == 0)
+            this._setResultCount(total);
 
         // Mark works that were posted since the last time the user looked at this search.  This only makes
         // sense if they're sorted by date.
@@ -315,7 +319,13 @@ export default class DataSource_Search extends DataSource
         }
 
         // Related tags for tier searches are for the users入り tag.
-        let { data: illusts, lastPage } = this._handleSearchResult(result, { storeRelatedTags: tier == null, excludedTags });
+        let { data: illusts, lastPage, total } = this._handleSearchResult(result, { storeRelatedTags: tier == null, excludedTags });
+
+        // Pixiv doesn't filter by bookmarks here, so this isn't the number of results if we're doing that.
+        let filtersBookmarks = ["blt", "bgt"].some((key) => this.url.searchParams.get(key));
+        if(tier == null && excludedTags.length == 0 && !filtersBookmarks)
+            this._setResultCount(total);
+
         if(checkExactTags)
             illusts = illusts.filter(({ tags }) => hasExactTags(tags ?? [], this._searchTags));
 

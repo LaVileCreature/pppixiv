@@ -113,7 +113,8 @@ export default class DataSources_Artist extends DataSource
         }
         else
         {
-            let { mediaIds } = await this._loadTagPage({ tag, page, userInfoPromise });
+            let { mediaIds, total } = await this._loadTagPage({ tag, page, userInfoPromise });
+            this._setResultCount(total);
             return { mediaIds };
         }
     }
@@ -205,6 +206,7 @@ export default class DataSources_Artist extends DataSource
             if(tag != null)
             {
                 let { mediaIds, total } = await this._loadTagPage({ tag, page, userInfoPromise });
+                this._setResultCount(total);
                 return { mediaIds, lastPage: Math.ceil(total / worksPerPage) };
             }
 
@@ -263,6 +265,7 @@ export default class DataSources_Artist extends DataSource
         for(let illustId of illustIds)
             mediaIds.push(helpers.mediaId.fromIllustId(illustId));
 
+        this._setResultCount(mediaIds.length);
         return mediaIds;
     };
 

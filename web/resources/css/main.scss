@@ -1117,6 +1117,14 @@ body.hide-r18g .r18g { display: none; }
     }
 
     .search-title {
+        // How many works there are, after the title.
+        .result-count {
+            margin-left: 0.75em;
+            font: 400 0.75em "Helvetica Neue", arial, sans-serif;
+            color: #aaa;
+            white-space: nowrap;
+        }
+
         .word {
             padding: 0px 5px;
             vertical-align: middle;
