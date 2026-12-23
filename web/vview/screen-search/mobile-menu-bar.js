@@ -125,7 +125,7 @@ class MobileEditSearchDialog extends DialogWidget
         // The active row is the one who would load a data source of the same class as the current one.
         let currentDataSource = this.dataSource;
 
-        for(let button of this.root.querySelectorAll(".navigation-button"))
+        for(let button of this.root.querySelectorAll(".navigation-button[href]"))
         {
             let url = new URL(button.href);
             let dataSourceClass = ppixiv.site.getDataSourceForUrl(url);

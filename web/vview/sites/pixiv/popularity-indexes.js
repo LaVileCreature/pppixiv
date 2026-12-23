@@ -8,7 +8,7 @@ import RequestCache from '/vview/misc/request-cache.js';
 import PopularityIndexer, {
     popularityIndexerDefaults, getIndexTiers, createIndexProgress, createUpdateProgress,
 } from '/vview/misc/popularity-indexer.js';
-import { createIndexedWork, matchIndex } from '/vview/misc/popularity-index.js';
+import { createIndexedWork, isUpdateDue, matchIndex } from '/vview/misc/popularity-index.js';
 import { getSearchRequest, getSearchResults } from '/vview/sites/pixiv/search-request.js';
 import { getTierSearch } from '/vview/sites/pixiv/data-sources/popularity-sort.js';
 import { getBookmarkCounts } from '/vview/sites/pixiv/data-sources/popularity-pages.js';
@@ -20,6 +20,9 @@ export const maxIndexedWorks = 100000;
 
 // If an index was updated this recently, don't look for anything newer.
 const recentTime = 60*60*1000;
+
+// How often to look for indexes that should be updated automatically.
+const autoUpdateCheckInterval = 60*60*1000;
 
 // If something fails, try again after these delays before giving up.
 const retryDelays = [30*1000, 2*60*1000, 10*60*1000];
@@ -64,10 +67,29 @@ export default class PopularityIndexes
         this._channel.addEventListener("message", () => this._indexesChanged());
     }
 
-    // Continue creating indexes that weren't finished.
+    // Continue creating indexes that weren't finished, and update ones that are updated automatically.
     async start()
     {
+        realSetInterval(() => this._startAutoUpdates(), autoUpdateCheckInterval);
+        await this._startAutoUpdates();
         await this._indexesChanged();
+    }
+
+    async _startAutoUpdates()
+    {
+        try {
+            for(let { index, progress } of await this.getAll())
+            {
+                if(!isUpdateDue(index, progress))
+                    continue;
+
+                console.log("Updating popularity index:", index.tags || "any tag");
+                await this._changeIndex(index.id, { autoUpdateStartedAt: Date.now() });
+                await this.update(index.id);
+            }
+        } catch(e) {
+            console.error("Couldn't check for popularity index updates:", e);
+        }
     }
 
     // Return all indexes, oldest first: [{ index, progress, status, active }].  active is true for the index
@@ -131,7 +153,10 @@ export default class PopularityIndexes
     async add({ tags, start, end, minBookmarks, everyWork }, { totals })
     {
         let id = `${Date.now()}-${Math.floor(Math.random()*1000000)}`;
-        let index = { id, tags, start, end, minBookmarks, everyWork, state: "running", error: null, createdAt: Date.now() };
+        let index = {
+            id, tags, start, end, minBookmarks, everyWork,
+            state: "running", error: null, createdAt: Date.now(), autoUpdate: null, autoUpdateStartedAt: null,
+        };
         await this._storage.multiSet({
             [id]: index,
             [`${id}/progress`]: createIndexProgress(index, { totals }),
@@ -141,6 +166,13 @@ export default class PopularityIndexes
         navigator.storage?.persist?.().catch(() => { });
         this._notifyChanged();
         return id;
+    }
+
+    // Set how often to update an index: "daily", "weekly" or null.
+    async setAutoUpdate(id, autoUpdate)
+    {
+        await this._changeIndex(id, { autoUpdate });
+        await this._startAutoUpdates();
     }
 
     async pause(id) { await this._setState(id, "paused"); }
@@ -169,8 +201,15 @@ export default class PopularityIndexes
         if(index == null || (onlyIfRunning && index.state != "running"))
             return;
 
-        await this._storage.set(id, { ...index, state, error });
+        await this._changeIndex(id, { state, error });
         this._notifyChanged();
+    }
+
+    async _changeIndex(id, changes)
+    {
+        let index = await this._storage.get(id);
+        if(index != null)
+            await this._storage.set(id, { ...index, ...changes });
     }
 
     // Tell this tab and other tabs that something changed.

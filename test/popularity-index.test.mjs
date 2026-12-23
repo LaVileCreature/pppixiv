@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/browser.mjs';
-let { matchIndex, createIndexedWork, getPixivDay } = await import('../web/vview/misc/popularity-index.js');
+let { matchIndex, createIndexedWork, getPixivDay, isUpdateDue } = await import('../web/vview/misc/popularity-index.js');
 let { default: PopularityIndexer, getIndexTiers, createIndexProgress, createUpdateProgress } = await import('../web/vview/misc/popularity-indexer.js');
 let { default: PopularitySort } = await import('../web/vview/sites/pixiv/data-sources/popularity-sort.js');
 
@@ -372,4 +372,28 @@ test("without any tags, only tiers are searched", async() => {
     let { requests, sort } = await sortWithIndex({ known: [], sources: [], searches: { 1000: [[1, "2026-01-01"]] }, useRegularSearch: false });
     assert.ok(requests.every((request) => !request.startsWith("null/")));
     assert.equal(sort.works.length, 1);
+});
+
+test("when indexes are updated automatically", () => {
+    let now = Date.parse("2026-12-23T12:00:00Z"), hour = day/24;
+    let isDue = (index, finishedAt) => isUpdateDue(makeIndex({ state: "finished", error: null, ...index }), { finishedAt }, { now });
+
+    // Old indexes don't have this.
+    assert.equal(isDue({ }, now - 100*day), false);
+    assert.equal(isDue({ autoUpdate: null }, now - 100*day), false);
+
+    assert.equal(isDue({ autoUpdate: "daily" }, now - 12*hour), false);
+    assert.equal(isDue({ autoUpdate: "daily" }, now - 23*hour), true);
+    assert.equal(isDue({ autoUpdate: "weekly" }, now - 6*day), false);
+    assert.equal(isDue({ autoUpdate: "weekly" }, now - 7*day), true);
+
+    // Don't update while it's being created or updated, or if the user paused it.
+    assert.equal(isDue({ autoUpdate: "daily", state: "running" }, null), false);
+    assert.equal(isDue({ autoUpdate: "daily", state: "running" }, now - 2*day), false);
+    assert.equal(isDue({ autoUpdate: "daily", state: "paused" }, now - 2*day), false);
+
+    // If an update failed, wait before trying again.
+    let failed = { autoUpdate: "daily", state: "paused", error: "HTTP 500" };
+    assert.equal(isDue({ ...failed, autoUpdateStartedAt: now - 2*hour }, now - 2*day), false);
+    assert.equal(isDue({ ...failed, autoUpdateStartedAt: now - 21*hour }, now - 2*day), true);
 });

@@ -63,20 +63,20 @@ function getIndexDescription({ start, end, minBookmarks, everyWork })
 export default class PopularityIndexDialog extends DialogWidget
 {
     constructor({
-        // The search the user is viewing, which is used as the default for new indexes.
-        searchUrl,
+        // The search the user is viewing, if any, which is used as the default for new indexes.
+        searchUrl=null,
         ...options
-    })
+    }={})
     {
         super({
             ...options,
             dialogClass: "popularity-index-dialog",
-            header: "Popularity index",
+            header: "Popularity indexes",
             template: `
                 <div class=explanation>
                     An index counts bookmarks ahead of time, so <b>Popular</b> can show works right away.  It's
-                    also used by searches that add tags or filters to it.  It's created in the background while
-                    any Pixiv tab is open, and continues later if you close them.
+                    also used by searches that add tags or filters to it.  It's created and updated in the
+                    background while any Pixiv tab is open, and continues later if you close them.
                 </div>
 
                 <div class=new-index>
@@ -107,7 +107,7 @@ export default class PopularityIndexDialog extends DialogWidget
             `,
         });
 
-        this._searchUrl = new URL(searchUrl);
+        this._searchUrl = new URL(searchUrl ?? getIndexSearchUrl({ }));
         this._estimate = null;
         this._estimateAbort = null;
         this._rows = new Map();
@@ -318,6 +318,14 @@ class IndexRow extends Widget
                     </div>
                     <progress max=1></progress>
                     <div class=status></div>
+                    <label class=auto-update>
+                        <span>Update automatically</span>
+                        <select>
+                            <option value="">Off</option>
+                            <option value=daily>Daily</option>
+                            <option value=weekly>Weekly</option>
+                        </select>
+                    </label>
                 </div>
             `,
         });
@@ -342,12 +350,21 @@ class IndexRow extends Widget
             e.preventDefault();
             this._delete();
         });
+
+        this._autoUpdate = this.querySelector(".auto-update select");
+        this._autoUpdate.addEventListener("change", () => {
+            ppixiv.popularityIndexes.setAutoUpdate(this._index.id, this._autoUpdate.value || null);
+        });
     }
 
     update({ index, progress, status, active })
     {
         this._index = index;
         this._workCount = status?.workCount ?? progress.workCount;
+
+        // Don't change this while the user is choosing something.
+        if(document.activeElement != this._autoUpdate)
+            this._autoUpdate.value = index.autoUpdate ?? "";
 
         let { state } = index;
         let isUpdate = progress.finishedAt != null;

@@ -2,6 +2,8 @@
 // desktop dropdown menu and the mobile popup.
 
 import { MenuOptionButton, MenuOptionRow } from '/vview/widgets/menu-option.js';
+import PopularityIndexDialog from '/vview/widgets/popularity-index-dialog.js';
+import { helpers } from '/vview/misc/helpers.js';
 
 function getMainSearchMenuOptions()
 {
@@ -57,6 +59,12 @@ function getMainSearchMenuOptions()
         { label: "Recommended users",      icon: "ppixiv:suggestions", url: "/discovery/users#ppixiv" },
         { label: "Completed requests",     icon: "request_page",    url: "/request/complete/illust#ppixiv" },
         { label: "Search users",           icon: "search",          url: "/search_user.php#ppixiv" },
+        { label: "Popularity indexes",     icon: "leaderboard",     onclick: () => {
+            // Use the current search as the default for new indexes.
+            let url = ppixiv.plocation;
+            let isSearch = helpers.pixiv.getPageTypeFromUrl(url) == "search";
+            new PopularityIndexDialog({ searchUrl: isSearch? url:null });
+        }},
     ];
 
     return options;

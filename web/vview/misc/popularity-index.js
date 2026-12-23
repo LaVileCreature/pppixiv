@@ -12,6 +12,8 @@
 //     state,           // "running", "paused" or "finished"
 //     error,           // if we stopped because of an error, the message
 //     createdAt,
+//     autoUpdate,              // "daily" or "weekly", or null to only update when the user asks
+//     autoUpdateStartedAt,     // the last time an automatic update was started
 // }
 //
 // Its works are:
@@ -26,7 +28,27 @@
 // This doesn't depend on the rest of the application, so it can be tested with node --test.
 import { getSearchTerms } from '/vview/misc/search-tags.js';
 
-const dayTime = 24*60*60*1000;
+const hourTime = 60*60*1000;
+const dayTime = 24*hourTime;
+
+// The time between automatic updates.  These are a bit short, so if the user opens Pixiv at about the same time
+// each day, it's updated every time.
+const autoUpdateIntervals = { daily: 20*hourTime, weekly: 7*dayTime - 4*hourTime };
+
+// Return true if it's time to update an index automatically.
+export function isUpdateDue({ autoUpdate, autoUpdateStartedAt, state, error }, { finishedAt }, { now=Date.now() }={})
+{
+    // Wait until it's finished the first time.
+    let interval = autoUpdateIntervals[autoUpdate];
+    if(interval == null || finishedAt == null)
+        return false;
+
+    // If an update stopped because of an error, try again next time.  Don't continue if the user paused it.
+    if(state != "finished" && !(state == "paused" && error != null))
+        return false;
+
+    return now - Math.max(finishedAt, autoUpdateStartedAt ?? 0) >= interval;
+}
 
 // Return a work to store in an index from a work in Pixiv's search results.
 export function createIndexedWork(illust, { tier })
