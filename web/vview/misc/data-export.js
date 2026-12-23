@@ -46,29 +46,66 @@ export async function importAllData()
         return;
     }
 
-    for(let { type, data } of entries.data)
+    let imported;
+    try {
+        imported = await importEntries(entries.data);
+    } catch(e) {
+        console.error("Couldn't import data:", e);
+        ppixiv.message.show(`Couldn't import everything: ${e.message ?? e}`);
+        return;
+    }
+
+    ppixiv.message.show(imported.length > 0? `Imported ${imported.join(", ")}`:"There's nothing new to import");
+}
+
+// Import the data in an exported file.  Return a list of what was imported, to show to the user.
+export async function importEntries(entries)
+{
+    let formatCount = (count, one, many) => `${count.toLocaleString()} ${count == 1? one:many}`;
+    let imported = [];
+    for(let { type, data } of entries)
     {
         switch(type)
         {
         case "image-data":
             let { count } = await ppixiv.extraImageData.import(data);
-            console.log(`Imported edits for ${count} ${count == 1? "image":"images"}.`);
+            imported.push(`edits for ${formatCount(count, "image", "images")}`);
             break;
         case "settings":
             data = new Map(Object.entries(data));
             ppixiv.settings.setAll(data);
-            console.log(`Imported ${data.size} settings.`);
+            imported.push(formatCount(data.size, "setting", "settings"));
+            break;
+        case "popularity-indexes":
+            let indexCount = await ppixiv.popularityIndexes.import(data);
+            if(indexCount > 0)
+                imported.push(formatCount(indexCount, "popularity index", "popularity indexes"));
+            break;
+        case "new-works":
+            // This is just what the user has already seen, so it isn't worth mentioning.
+            await ppixiv.newWorks.import(data);
             break;
         default:
             console.log(`Unknown data type "${type}" in imported data, skipping.`, data);
             break;
         }
     }
-
-    ppixiv.message.show(`Imported data.`);
+    return imported;
 }
 
 export async function exportAllData()
+{
+    let json = JSON.stringify({
+        // This lets us detect the file type.
+        type: "ppixiv-export",
+        data: await exportEntries(),
+    });
+    let blob = new Blob([json], { type: "application/json" });
+    helpers.saveBlob(blob, "ppixiv export.json");
+}
+
+// Return everything to put in an exported file.  Bookmark counts aren't included, since they can be loaded again.
+export async function exportEntries()
 {
     let exportedItems = [];
 
@@ -87,13 +124,10 @@ export async function exportAllData()
         data: Object.fromEntries(settings),
     });
 
-    // Wrap the data at the top level so we can detect the file type.
-    let exportedData = {
-        type: "ppixiv-export",
-        data: exportedItems,
-    };
+    let indexes = await ppixiv.popularityIndexes.export();
+    if(indexes.length > 0)
+        exportedItems.push({ type: "popularity-indexes", data: indexes });
 
-    let json = JSON.stringify(exportedData, null, 4);
-    let blob = new Blob([json], { type: "application/json" });
-    helpers.saveBlob(blob, "ppixiv export.json");
+    exportedItems.push({ type: "new-works", data: await ppixiv.newWorks.export() });
+    return exportedItems;
 }

@@ -194,6 +194,48 @@ export default class PopularityIndexes
         indexedDB.deleteDatabase(worksStoragePrefix + id);
     }
 
+    // Return all indexes and their works, for backups.
+    async export()
+    {
+        let indexes = [];
+        for(let { index, progress } of await this.getAll())
+        {
+            let works = await this._getWorksStorage(index.id).getAll();
+            indexes.push({ index, progress, works: [...works.values()] });
+        }
+        return indexes;
+    }
+
+    // Import indexes from export().  Ones that we already have are only replaced if the imported one is newer.
+    // Return how many were imported.
+    async import(indexes)
+    {
+        let count = 0;
+        for(let { index, progress, works } of indexes)
+        {
+            let { id } = index;
+            let existing = (await this.getAll()).find(({ index }) => index.id == id);
+            if(existing != null && (existing.index.state == "running" || (existing.progress.savedAt ?? 0) >= (progress.savedAt ?? 0)))
+                continue;
+
+            // Add the works first, so we never have an index that says it has works that we don't have.
+            let worksStorage = this._getWorksStorage(id);
+            const worksAtOnce = 5000;
+            for(let start = 0; start < works.length; start += worksAtOnce)
+            {
+                let worksToAdd = works.slice(start, start + worksAtOnce);
+                await worksStorage.multiSet(Object.fromEntries(worksToAdd.map((work) => [work.illustId, work])));
+            }
+
+            await this._storage.multiSet({ [id]: index, [`${id}/progress`]: progress });
+            ++count;
+        }
+
+        if(count > 0)
+            this._notifyChanged();
+        return count;
+    }
+
     // Change an index's state.  If onlyIfRunning is true, don't replace a change that was made by the user.
     async _setState(id, state, { error=null, onlyIfRunning=false }={})
     {

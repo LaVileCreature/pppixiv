@@ -54,6 +54,20 @@ export default class NewWorks
         }
     }
 
+    // Return all visits by key, for backups.
+    async export()
+    {
+        return Object.fromEntries(await this._storage.getAll());
+    }
+
+    // Import visits from export().  If we already have one, keep the latest.
+    async import(visits)
+    {
+        let existing = await this._storage.getAll();
+        let isNewer = ([key, { visitedAt }]) => !(existing.get(key)?.visitedAt >= visitedAt);
+        await this._storage.multiSet(Object.fromEntries(Object.entries(visits).filter(isNewer)));
+    }
+
     // Return the newest work from before the current visit.  Works with higher IDs are new.  Return null if
     // this is the first visit.
     async getBaseline(key)
