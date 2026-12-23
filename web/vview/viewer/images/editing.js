@@ -103,7 +103,7 @@ export default class ImageEditor extends IllustWidget
         OpenWidgets.singleton.addEventListener("changed", this._refreshTemporarilyHidden, { signal: this.shutdownSignal });
 
         window.addEventListener("keydown", (e) => {
-            if(!this.visible)
+            if(!this._handlesHotkey(e))
                 return;
 
             if(e.code == "KeyC" && helpers.isCtrlPressed(e))
@@ -176,8 +176,7 @@ export default class ImageEditor extends IllustWidget
 
         // Hotkeys:
         window.addEventListener("keydown", (e) => {
-            // Don't do this if we're hidden, or if the user is typing somewhere else.
-            if(!this.visible || e.target.closest?.("input:not([type=range]), textarea, [contenteditable]"))
+            if(!this._handlesHotkey(e))
                 return;
 
             if(e.code == "KeyS" && helpers.isCtrlPressed(e))
@@ -201,6 +200,12 @@ export default class ImageEditor extends IllustWidget
                 this.redo();
             }
         }, { signal: this.shutdownSignal });
+    }
+
+    // Return false if we're hidden, or if the user is typing somewhere else.
+    _handlesHotkey(e)
+    {
+        return this.visible && !e.target.closest?.("input:not([type=range]), textarea, [contenteditable]");
     }
 
     // Return true if the crop editor is active.
