@@ -84,7 +84,15 @@ export default class DataSources_Artist extends DataSource
 
         if(this._sortByPopularity)
         {
-            this._popularityPages ??= await this._createPopularityPages();
+            if(this._popularityPages == null)
+            {
+                let { signal } = this._interruptAbort;
+                let popularityPages = await this._createPopularityPages();
+                this._popularityPages ??= popularityPages;
+
+                // Don't start sorting if the user left while we were loading.
+                signal.throwIfAborted();
+            }
             return await this._popularityPages.loadPage(page);
         }
 

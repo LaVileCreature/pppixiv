@@ -81,7 +81,8 @@ export function getSearchRequest(searchUrl, { tags, page, apiArgs={} })
     return { url, args, excludedTags };
 }
 
-// Return the works in a search response, and the number of pages and works in the search.
+// Return the works in a search response, and the number of pages and works in the search.  isEmpty is true if
+// Pixiv didn't return any works, even excluded ones.
 //
 // /ajax/search/illustrations returns results in body.illust.
 // /ajax/search/artworks returns results in body.illustManga.
@@ -89,8 +90,9 @@ export function getSearchRequest(searchUrl, { tags, page, apiArgs={} })
 export function getSearchResults({ body }, { excludedTags=[] }={})
 {
     let { data, lastPage, total } = body.illust || body.illustManga || body.manga;
+    let isEmpty = data.length == 0;
     data = data.filter(({ tags }) => !hasExcludedTags(tags ?? [], excludedTags));
-    return { data, lastPage, total };
+    return { data, lastPage, total, isEmpty };
 }
 
 // Parameters that don't filter a search.
@@ -190,6 +192,7 @@ export function getSearchUrlWithoutFilters(searchUrl, { sort="newest" }={})
     let args = new Args(url);
     for(let key of ["popsort", "rank", "hide-bookmarked"])
         args.hash.delete(key);
+    args.removeImage();
     setNewSearchSort(args, sort);
     return args.url;
 }

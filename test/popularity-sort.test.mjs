@@ -319,6 +319,24 @@ test("hidden works aren't counted or returned", async() => {
     assert(!site.statuses.some(({ type }) => type == "no-tiers"));
 });
 
+test("pages that only have works from other searches aren't the end", async() => {
+    let site = makeSite({ 1000: range(1, 600, () => 1000) });
+    let filterPages = (pages) => site.beforeFetch = async({ tier, page }) =>
+        tier == 1000 && pages(page)? { works: [], lastPage: 10, isEmpty: false }:null;
+
+    filterPages((page) => page >= 2 && page <= 6);
+    assert.equal((await readAll(site)).length, 300);
+    assert(!site.requests.some((request) => request.endsWith("/retry")));
+
+    // Don't load the whole search if we never find anything.
+    site = makeSite({ 1000: range(1, 6000, () => 1000) }, { config: { maxHiddenPages: 5 } });
+    filterPages(() => true);
+    assert.equal((await readAll(site)).length, 0);
+    assert.equal(site.requests.filter((request) => request.startsWith("1000/")).length, 5);
+    assert(site.sort.finished);
+    assert(!site.sort.foundAnyWorks);
+});
+
 test("searching stops if everything is hidden", async() => {
     let site = makeSite({ 1000: range(1, 6000, () => 1000) }, { hidden: range(1, 6000, () => 0).map(([id]) => id) });
     assert.deepEqual(await readAll(site), []);

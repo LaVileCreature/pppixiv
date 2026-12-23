@@ -18,6 +18,9 @@ export default class DataSource extends EventTarget
         // first used.
         this._popularityPages = null;
 
+        // This is aborted by interruptLoading.
+        this._interruptAbort = new AbortController();
+
         this._resetLoadedPages();
     };
 
@@ -78,6 +81,10 @@ export default class DataSource extends EventTarget
     {
         this.active = true;
 
+        // If we're not returning to an earlier position, hide works that were bookmarked since last time.
+        if(helpers.args.location.state.scroll == null)
+            this._bookmarkedMediaIds.clear();
+
         // If we were sorting by popularity, continue where we stopped.
         this._popularityPages?.start();
     }
@@ -92,6 +99,8 @@ export default class DataSource extends EventTarget
     // time.  It continues when the data source is used again.
     interruptLoading()
     {
+        this._interruptAbort.abort();
+        this._interruptAbort = new AbortController();
         this._popularityPages?.interrupt();
     }
 
@@ -346,6 +355,9 @@ export default class DataSource extends EventTarget
     {
         return this.idList.getFirstId() == null && !this.isAnyPageLoading && this.failedPages.size == 0;
     }
+
+    // Return true if there are no results because we left them all out.
+    get hidAllResults() { return this._popularityPages?.hidAllWorks ?? false; }
 
     // This is implemented by the subclass.
     async loadPageInternal(page)
@@ -712,8 +724,9 @@ export default class DataSource extends EventTarget
         }
 
         // Don't include the page number in search buttons, so clicking a filter goes
-        // back to page 1.
+        // back to page 1.  If the page was opened on an image, don't open it again.
         args.set("p", null);
+        args.removeImage();
 
         if(adjustUrl)
             adjustUrl(args);

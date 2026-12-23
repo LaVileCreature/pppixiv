@@ -101,6 +101,11 @@ test("excluded tags in exact searches", () => {
     let { data, lastPage } = getSearchResults({ body: { illustManga: { data: works, lastPage: 5 } } }, { excludedTags });
     assert.deepEqual([data.map(({ id }) => id), lastPage], [["1", "3"], 5]);
 
+    // This isn't the end of the search if everything is excluded.
+    let getPage = (data) => getSearchResults({ body: { illust: { data, lastPage: 5 } } }, { excludedTags });
+    assert.deepEqual([getPage(works.slice(1, 2)).data, getPage(works.slice(1, 2)).isEmpty], [[], false]);
+    assert.equal(getPage([]).isEmpty, true);
+
     // Pixiv does this for other searches.
     assert.deepEqual(getSearchRequest(search("a -b", "tag"), { tags: "a -b", page: 1 }).excludedTags, []);
 });
@@ -109,7 +114,7 @@ test("resetting a search only keeps the tags", () => {
     globalThis.ppixiv = { plocation: location };
     let filters = "&s_mode=tag_full&type=manga&mode=r18&order=popular_d&scd=2026-01-01&ecd=2026-02-01&wlt=1200&hlt=900" +
         "&ratio=0.5&ai_type=1&blt=500&bgt=1000&p=3";
-    let hash = "#ppixiv?popsort=hybrid&rank=rate&hide-bookmarked=1";
+    let hash = "#ppixiv?popsort=hybrid&rank=rate&hide-bookmarked=1&view=illust&illust_id=5&page=2";
     let url = getSearchUrlWithoutFilters(`https://www.pixiv.net/search?q=a%20-b${filters}${hash}`);
     assert.equal(url.href, "https://www.pixiv.net/search?s_mode=tag&type=artwork&q=a+-b#ppixiv");
 

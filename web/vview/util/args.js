@@ -167,6 +167,13 @@ export default class Args
 
     toString() { return this.url.toString(); }
 
+    // Remove the image being viewed, so the URL goes to the list that it's in.
+    removeImage()
+    {
+        for(let key of ["view", "illust_id", "file", "page", "slideshow"])
+            this.hash.delete(key);
+    }
+
     // Helpers to get and set arguments which can be in either the query,
     // the hash or the path.  Examples:
     //

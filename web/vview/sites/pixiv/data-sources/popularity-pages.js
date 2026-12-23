@@ -101,7 +101,7 @@ export default class PopularityPages
         dataSource,
 
         // Load a search page.  This has the same arguments as PopularitySort's fetchPage.  Media info must be
-        // registered for the results.  Returns { mediaIds, popularMediaIds, lastPage }.
+        // registered for the results.  Returns { mediaIds, popularMediaIds, lastPage, isEmpty }.
         fetchPage,
 
         // Get works from popularity indexes: getIndexedWorks({ signal }).  This is the same as PopularitySort's
@@ -134,6 +134,9 @@ export default class PopularityPages
         // The sort that's running in the background, as { signal }, or null if it isn't running.
         this._running = null;
 
+        // True if any works were left out because they're hidden.
+        this._hidWorks = false;
+
         // If sorting stopped with an error, the error.
         this._error = null;
 
@@ -154,11 +157,11 @@ export default class PopularityPages
             ...sortOptions,
             rank: this._rank,
             fetchPage: async(args) => {
-                let { mediaIds, popularMediaIds=[], lastPage } = await fetchPage(args);
+                let { mediaIds, popularMediaIds=[], ...result } = await fetchPage(args);
                 return {
                     works: this._getWorks(mediaIds),
                     popularWorks: this._getWorks(popularMediaIds),
-                    lastPage,
+                    ...result,
                 };
             },
             getCounts: (works, options) => bookmarkCounts.getMany(works, { ...options, needViews }),
@@ -216,6 +219,9 @@ export default class PopularityPages
         this._running = null;
         this._hideProgress();
     }
+
+    // Return true if we found works, but they were all left out because they're hidden.
+    get hidAllWorks() { return this._hidWorks && this._sort.finished && !this._sort.foundAnyWorks; }
 
     // Return a page of sorted results.  If there aren't enough works for this page yet, wait for them.
     // The last page isn't empty until everything is sorted.
@@ -293,7 +299,7 @@ export default class PopularityPages
                 this.showMessage(`Sorted ${count} works back to ${new Date(oldestDate).toLocaleDateString()}`);
             else if(type == "gave-up")
                 this.showMessage(`Sorted ${count} works.  Stopped searching, since all of the recent results were hidden by filters.`);
-            else
+            else if(this._works.length > 0)
                 this.showMessage(`Sorted all ${count} works`);
         }
 
@@ -440,10 +446,10 @@ export default class PopularityPages
             // Leave out muted works, so we don't look up bookmark counts for them.  If we're viewing an
             // artist, only do this for muted tags.
             let { illustId, createDate, bookmarkData } = mediaInfo;
-            works.push({
-                illustId, mediaId, createDate,
-                hidden: isMuted(mediaInfo) || isHiddenBySettings?.(mediaInfo) || (hidesBookmarked && bookmarkData != null),
-            });
+            let hidden = isMuted(mediaInfo) || isHiddenBySettings?.(mediaInfo) || (hidesBookmarked && bookmarkData != null);
+            if(hidden)
+                this._hidWorks = true;
+            works.push({ illustId, mediaId, createDate, hidden });
         }
         return works;
     }
@@ -465,7 +471,10 @@ export default class PopularityPages
             let mediaInfo = ppixiv.mediaCache.getMediaInfoSync(mediaId, { full: false }) ??
                 { illustId, createDate, tagList: tags, userId, aiType, bookmarkData: bookmarked? { }:null };
             if(isMuted(mediaInfo) || isHiddenBySettings?.(mediaInfo) || (hidesBookmarked && mediaInfo.bookmarkData != null))
+            {
+                this._hidWorks = true;
                 continue;
+            }
 
             works.push({
                 illustId, mediaId, createDate, tier, bookmarkCount, viewCount,

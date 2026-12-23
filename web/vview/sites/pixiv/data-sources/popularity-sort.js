@@ -181,6 +181,7 @@ export default class PopularitySort
         //         hidden,      // if true, don't include this work in results
         //     }],
         //     lastPage,
+        //     isEmpty,         // optional, false if works is only empty because we filtered its results
         //     popularWorks,    // optional, see _getPopularWorks
         // }
         fetchPage,
@@ -242,7 +243,7 @@ export default class PopularitySort
 
         // The next page to load, the number of pages in that source if we know it, and the number of empty
         // pages in a row we've seen in it.
-        this._position = { sourceIdx: 0, page: 1, lastPage: null, emptyPages: 0 };
+        this._position = { sourceIdx: 0, page: 1, lastPage: null };
 
         // True if we've found any works in tiers.
         this._foundTiers = false;
@@ -289,6 +290,9 @@ export default class PopularitySort
 
     // Return true if everything has been found and counted.
     get finished() { return this._finished; }
+
+    // Return true if we've counted any works, even if they don't have enough bookmarks.
+    get foundAnyWorks() { return this._works.size > 0; }
 
     // Return every work that's been counted so far, best first: [{ illustId, mediaId, createDate, tier,
     // bookmarkCount, viewCount }].  Works with unknown counts are ranked by their tag.
@@ -441,7 +445,7 @@ export default class PopularitySort
     // Load the next search page and count its works, then move past it.
     async _loadNextPage({ signal })
     {
-        let { sourceIdx, page, lastPage, emptyPages } = this._position;
+        let { sourceIdx, page, lastPage, emptyPages=0, filteredPages=0 } = this._position;
         let source = this._sources[sourceIdx];
 
         if(page == 1 && source.tier == null && this._usingTiers && !this._foundTiers)
@@ -462,13 +466,22 @@ export default class PopularitySort
 
         if(result.works.length == 0)
         {
-            // Skip a single empty page.  If there are more, assume this is the end.
-            if(++emptyPages == this._config.maxEmptyPages)
+            // Skip a single empty page.  If there are more, assume this is the end.  If there were works that
+            // aren't in this search, there are probably more after them, so keep looking for longer.
+            if(this._isEmpty(result))
+                emptyPages++;
+            else
+            {
+                emptyPages = 0;
+                filteredPages++;
+            }
+
+            if(emptyPages == this._config.maxEmptyPages || filteredPages == this._config.maxHiddenPages)
                 lastPage = page;
         }
         else
         {
-            emptyPages = 0;
+            emptyPages = filteredPages = 0;
             if(source.tier != null)
                 this._foundTiers = true;
 
@@ -498,15 +511,15 @@ export default class PopularitySort
 
         // Now that this page is finished, move past it.
         if(page < lastPage)
-            this._position = { sourceIdx, page: page + 1, lastPage, emptyPages };
+            this._position = { sourceIdx, page: page + 1, lastPage, emptyPages, filteredPages };
         else
-            this._position = { sourceIdx: sourceIdx + 1, page: 1, lastPage: null, emptyPages: 0 };
+            this._position = { sourceIdx: sourceIdx + 1, page: 1, lastPage: null };
 
         // Stop if everything we're finding is hidden.
         if(this._hiddenPages >= this._config.maxHiddenPages)
         {
             this._onStatus({ type: "gave-up" });
-            this._position = { sourceIdx: this._sources.length, page: 1, lastPage: null, emptyPages: 0 };
+            this._position = { sourceIdx: this._sources.length, page: 1, lastPage: null };
         }
 
         this._report({ pageFinished: true });
@@ -633,10 +646,16 @@ export default class PopularitySort
     async _getPageWithRetry({ tier, page, lastPage, signal })
     {
         let result = await this._getPage({ tier, page, signal });
-        if(result.works.length > 0 || page >= Math.max(lastPage ?? 1, result.lastPage || 1))
+        if(!this._isEmpty(result) || page >= Math.max(lastPage ?? 1, result.lastPage || 1))
             return result;
 
         return await this._getPage({ tier, page, signal, retry: true });
+    }
+
+    // Return true if a search page was empty, and not just because none of its works are in this search.
+    _isEmpty({ works, isEmpty=works.length == 0 })
+    {
+        return isEmpty;
     }
 
     // Load a search page, or return the existing request if we've already started it.

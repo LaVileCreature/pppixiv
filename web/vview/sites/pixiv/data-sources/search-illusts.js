@@ -319,7 +319,7 @@ export default class DataSource_Search extends DataSource
         }
 
         // Related tags for tier searches are for the users入り tag.
-        let { data: illusts, lastPage, total } = this._handleSearchResult(result, { storeRelatedTags: tier == null, excludedTags });
+        let { data: illusts, lastPage, total, isEmpty } = this._handleSearchResult(result, { storeRelatedTags: tier == null, excludedTags });
 
         // Pixiv doesn't filter by bookmarks here, so this isn't the number of results if we're doing that.
         let filtersBookmarks = ["blt", "bgt"].some((key) => this.url.searchParams.get(key));
@@ -332,7 +332,7 @@ export default class DataSource_Search extends DataSource
         return {
             mediaIds: await this._registerPopularityWorks(illusts, { cached }),
             popularMediaIds: await this._registerPopularityWorks(popular, { cached }),
-            lastPage,
+            lastPage, isEmpty,
         };
     }
 
