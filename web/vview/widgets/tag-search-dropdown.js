@@ -19,15 +19,15 @@ export class TagSearchBoxWidget extends widget
                 <div class="input-field-container hover-menu-box">
                     <input placeholder=Tags size=1 autocorrect=off>
 
-                    <span class="edit-search-button right-side-button">
+                    <span class="edit-search-button right-side-button popup" data-popup="Edit saved searches">
                         ${ helpers.createIcon("mat:edit") }
                     </span>
 
-                    <span class="related-tags-button right-side-button">
-                        ${ helpers.createIcon("bookmark") }
+                    <span class="related-tags-button right-side-button popup" data-popup="Related tags">
+                        ${ helpers.createIcon("ppixiv:tag") }
                     </span>
 
-                    <span class="search-submit-button right-side-button">
+                    <span class="search-submit-button right-side-button popup" data-popup="Search">
                         ${ helpers.createIcon("search") }
                     </span>
                 </div>
@@ -888,19 +888,19 @@ class TagSearchDropdownWidget extends widget
     {
         let entry = this.createTemplate({name: "tag-dropdown-entry", html: `
             <a class=entry href=#>
-                <div class="edit-button drag-handle" data-shown-in="saved">
+                <div class="edit-button drag-handle popup" data-popup="Drag to move" data-shown-in="saved">
                     ${ helpers.createIcon("mat:drag_handle") }
                 </div>
 
-                <div class="edit-button save-search" data-shown-in="recent autocomplete">
+                <div class="edit-button save-search popup" data-popup="Save this search" data-shown-in="recent autocomplete">
                     ${ helpers.createIcon("mat:push_pin") }
                 </div>
 
                 <span class=search></span>
                 <span class=new-count></span>
 
-                <span class="edit-button edit-tags-button" data-shown-in="saved">${ helpers.createIcon("mat:edit") }</span>
-                <span class="edit-button delete-entry" data-shown-in="recent saved">X</span>
+                <span class="edit-button edit-tags-button popup" data-popup="Edit tags" data-shown-in="saved">${ helpers.createIcon("mat:edit") }</span>
+                <span class="edit-button delete-entry popup" data-popup="Remove" data-shown-in="recent saved">${ helpers.createIcon("mat:close") }</span>
             </a>
         `});
 
@@ -1039,10 +1039,10 @@ class TagSearchDropdownWidget extends widget
     {
         let section = this.createTemplate({html: `
             <div class=tag-section>
-                <div class="edit-button user-section-edit-button move-group-up">
+                <div class="edit-button user-section-edit-button move-group-up popup" data-popup="Move up">
                     ${ helpers.createIcon("mat:arrow_upward") }
                 </div>
-                <div class="edit-button user-section-edit-button move-group-down">
+                <div class="edit-button user-section-edit-button move-group-down popup" data-popup="Move down">
                     ${ helpers.createIcon("mat:arrow_downward") }
                 </div>
 
@@ -1050,8 +1050,8 @@ class TagSearchDropdownWidget extends widget
                 <span class=label></span>
 
                 <span class="check-group-button popup" data-popup="Count new works since your last visit" hidden>Check</span>
-                <span class="edit-button rename-group-button">${ helpers.createIcon("mat:edit") }</span>
-                <span class="edit-button delete-entry">X</span>
+                <span class="edit-button rename-group-button popup" data-popup="Rename section">${ helpers.createIcon("mat:edit") }</span>
+                <span class="edit-button delete-entry popup" data-popup="Remove section">${ helpers.createIcon("mat:close") }</span>
                 <span class="group-suggestions-button" hidden>${ helpers.createIcon("mat:unfold_less") }</span>
             </div>
         `});

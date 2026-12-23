@@ -2,6 +2,7 @@ import Actor from '/vview/actors/actor.js';
 import Widget from '/vview/widgets/widget.js';
 import Dialog from '/vview/widgets/dialog.js';
 import ClickOutsideListener from '/vview/widgets/click-outside-listener.js';
+import KeyboardFocus, { getFocusableNodes } from '/vview/misc/keyboard-focus.js';
 import { helpers, OpenWidgets } from '/vview/misc/helpers.js';
 
 // A helper to display a dropdown aligned to another node.
@@ -234,6 +235,10 @@ export class DropdownBoxOpener extends Actor
 
             if(this._dropdown)
             {
+                // Don't lose the focus if it's inside the dropdown.
+                if(this._dropdown.root.contains(document.activeElement))
+                    this.button.focus({ preventScroll: true });
+
                 this._dropdown.shutdown();
                 this._dropdown = null;
             }
@@ -409,6 +414,20 @@ export class DropdownMenuOpener extends DropdownBoxOpener
         e.preventDefault();
         e.stopPropagation();
         this.visible = !this.visible;
+
+        // If this was opened with the keyboard, move to the selected item.  Do this after the contents are
+        // initialized, since they aren't hidden until then.
+        if(KeyboardFocus.active)
+        {
+            helpers.other.defer(() => {
+                if(!this.visible)
+                    return;
+
+                let nodes = getFocusableNodes(this.dropdown.root);
+                let node = nodes.find((node) => node.matches(".selected")) ?? nodes[0];
+                node?.focus();
+            });
+        }
     }
 
     // Set the text and highlight on button based on the contents of the box.

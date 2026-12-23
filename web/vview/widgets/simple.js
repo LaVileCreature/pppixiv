@@ -1,5 +1,6 @@
 import Widget from '/vview/widgets/widget.js';
 import DragHandler from '/vview/misc/drag-handler.js';
+import KeyboardFocus from '/vview/misc/keyboard-focus.js';
 import { helpers } from '/vview/misc/helpers.js';
 
 export class CheckboxWidget extends Widget
@@ -45,7 +46,7 @@ export class SliderWidget extends Widget
     {
         super({...options,
             template: `
-            <div class=slider>
+            <div class=slider tabindex=0 role=slider>
                 <div class=track-left></div>
                 <div class=track-right></div>
                 <div class=thumb></div>
@@ -57,6 +58,23 @@ export class SliderWidget extends Widget
         this._min = min;
         this._max = max;
         this._onchange = onchange;
+
+        this.root.addEventListener("keydown", (e) => {
+            let direction = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: +1, ArrowUp: +1 }[e.key];
+            if(direction == null)
+                return;
+
+            // Don't do this if it was only focused by dragging it.
+            if(!KeyboardFocus.active)
+                return;
+
+            e.preventDefault();
+            e.stopPropagation();
+
+            // Take about 20 steps from one end to the other.
+            let step = Math.max(Math.round((this._max - this._min) / 20), 1);
+            this._setFromUser(helpers.math.clamp(this._value + direction*step, this._min, this._max));
+        });
 
         this.dragger = new DragHandler({
             parent: this,
@@ -99,20 +117,27 @@ export class SliderWidget extends Widget
     {
         let { left, right } = this.root.getBoundingClientRect();
         let newValue = helpers.math.scaleClamp(event.clientX, left, right, this._min, this._max);
-        newValue = Math.round(newValue);
-        if(this._value == newValue)
-            return true;
+        this._setFromUser(Math.round(newValue));
+        return true;
+    }
 
-        this._value = newValue;
+    _setFromUser(value)
+    {
+        if(this._value == value)
+            return;
+
+        this._value = value;
         this.refresh();
 
         this._onchange({ value: this._value });
-        return true;
     }
 
     refresh()
     {
         let percent = helpers.math.scaleClamp(this._value, this._min, this._max, 0, 100);
         this.root.style.setProperty("--fill", `${percent}%`);
+        this.root.setAttribute("aria-valuemin", this._min);
+        this.root.setAttribute("aria-valuemax", this._max);
+        this.root.setAttribute("aria-valuenow", this._value);
     }
 }

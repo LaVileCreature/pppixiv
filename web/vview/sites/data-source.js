@@ -562,6 +562,9 @@ export default class DataSource extends EventTarget
         helpers.html.setClass(link, "selected", buttonIsSelected);
 
         link.href = newArgs.url.toString();
+
+        // This is a link now, and not just a button.
+        link.removeAttribute("role");
     };
 
     // Apply a search filter button to a search URL, activating or deactivating a search

@@ -439,7 +439,7 @@ class UI extends Widget
                     ${ helpers.createBoxLink({label: "Search mode",    classes: ["search-type-button"] }) }
                     ${ helpers.createBoxLink({label: "Newest",         classes: ["sort-button"] }) }
                     ${ helpers.createBoxLink({label: "Rank by",        classes: ["rank-button"] }) }
-                    ${ helpers.createBoxLink({label: "Tags",     popup: "Tags", icon: "bookmark", classes: ["member-tags-button"] }) }
+                    ${ helpers.createBoxLink({label: "Tags",     popup: "Tags", icon: "ppixiv:tag", classes: ["member-tags-button"] }) }
                 </div>
             </div>
         `});

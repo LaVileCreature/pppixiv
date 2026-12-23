@@ -117,8 +117,14 @@ export class MenuOptionButton extends MenuOption
         this.explanationDisabled = helpers.other.makeFunction(explanationDisabled ?? explanationEnabled);
         this.getLabel = getLabel;
 
+        // If nothing happens when this is clicked, it's just a label for a button inside it.
         if(this._clickHandler != null)
             this.root.classList.add("clickable");
+        else if(url == null)
+        {
+            this.root.removeAttribute("role");
+            this.root.removeAttribute("tabindex");
+        }
 
         this.root.querySelector(".label").innerText = label;
         this.root.addEventListener("click", this.onclick);
@@ -197,6 +203,12 @@ export class MenuOptionToggle extends MenuOptionButton
 
         this.checkbox = new CheckboxWidget({ container: this.querySelector(".widget-box") });
         this.checkbox.checked = checked;
+    }
+
+    refresh()
+    {
+        super.refresh();
+        this.root.setAttribute("aria-pressed", this.options.invertDisplay? !this.value:!!this.value);
     }
 
     // The subclass overrides this to get and store its value.

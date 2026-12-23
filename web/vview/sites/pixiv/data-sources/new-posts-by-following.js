@@ -62,7 +62,7 @@ class UI extends Widget
             <div>
                 <div class=box-button-row>
                     ${ helpers.createBoxLink({label: "R18",    popup: "Show only R18 works",   dataType: "bookmarks-new-illust-ages-r18", classes: ["r18"] }) }
-                    ${ helpers.createBoxLink({label: "All tags",    popup: "Follow tags", icon: "bookmark", classes: ["follow-tag-button", "premium-only"] }) }
+                    ${ helpers.createBoxLink({label: "All tags",    popup: "Follow tags", icon: "ppixiv:tag", classes: ["follow-tag-button", "premium-only"] }) }
                 </div>
             </div>
         `});

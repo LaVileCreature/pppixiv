@@ -264,9 +264,6 @@ html.mobile {
         -webkit-user-select: none;
     }
 
-    // Disable hover popups on mobile:
-    .popup:after { display: none !important; }
-
     // Increase the font size on mobile.  Put this on the body and not on the root,
     // so 1rem is still the default font size without this increase.
     > body
@@ -306,6 +303,7 @@ html {
     // Outlines around text inputs:
     --input-outline: #444;
     --input-outline-focused: #888;
+    --focus-color: #6cb2ff;
 
     /* Colors for major UI boxes */
     --ui-bg-color: rgba(0,0,0,0.88);
@@ -974,13 +972,6 @@ input, textarea, [contenteditable] {
     background-color: var(--title-bg-color);
     margin-right: 1em;
     border-radius: 8px 0;
-
-    @media(hover: hover) {
-        &.popup:hover:after {
-            top: 40px;
-            bottom: auto;
-        }
-    }
 }
 
 /* When .dot is set, show images with nearest neighbor filtering. */
@@ -995,32 +986,43 @@ body.dot canvas.filtering {
     color: var(--ui-fg-color);
 }
 
-.popup {
-    position: relative;
+.popup { position: relative; }
 
-    @media(hover: hover) {
-        &:hover:after {
-            pointer-events: none;
-            background: #111;
-            border-radius: .5em;
-            top: -2.0em;
-            color: #fff;
-            content: attr(data-popup);
-            display: block;
-            padding: .3em 1em;
-            position: absolute;
-            text-shadow: 0 1px 0 #000;
-            white-space: nowrap;
-            z-index: 98;
-        }
-        &[data-popup-side="left"]:hover:after   { right: 0em; }
-        &[data-popup-side="right"]:hover:after,
-        &:not([data-popup-side]):hover:after    { left: 0em; }
+// See tooltips.js.
+.tooltip {
+    position: fixed;
+    z-index: 100000;
+    max-width: min(30em, calc(100vw - 12px));
+    padding: .3em .75em;
+    border: 1px solid #444;
+    border-radius: 4px;
+    background: #111;
+    color: #fff;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+}
 
-        &.popup-bottom:hover:after {
-            top: auto;
-            bottom: -2em;
-        }
+// Show which button has focus if the user is using the keyboard.
+:focus-visible {
+    outline: 2px solid var(--focus-color);
+    outline-offset: 1px;
+}
+
+// These are often next to each other, or at the edge of a menu.
+.box-link:focus-visible { outline-offset: -2px; }
+
+// These are only focused so they can receive keys.
+[tabindex="-1"]:focus-visible, .scroll-container:focus-visible { outline: none; }
+
+// This would be cut off or covered by the image.
+.thumbnail-box a.thumbnail-link:focus-visible {
+    outline: none;
+    &::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border: 3px solid var(--focus-color);
+        border-radius: 4px;
     }
 }
 
@@ -2409,11 +2411,6 @@ body.hide-r18g .r18g { display: none; }
     &:not(.hidden-widget)
     {
         opacity: 1;
-    }
-
-    /* Hide the normal tooltips.  The context menu shows them differently. */
-    & .popup:hover:after {
-        display: none;
     }
 
     // Set the avatar icon to the same size as the other popup menu buttons.

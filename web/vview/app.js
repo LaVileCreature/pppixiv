@@ -11,6 +11,8 @@ import Settings from '/vview/misc/settings.js';
 import { SlideshowStagingDialog } from '/vview/widgets/settings-widgets.js';
 import DialogWidget from '/vview/widgets/dialog.js';
 import MessageWidget from '/vview/widgets/message-widget.js';
+import Tooltips from '/vview/widgets/tooltips.js';
+import KeyboardFocus from '/vview/misc/keyboard-focus.js';
 import MediaCache from '/vview/misc/media-cache.js';
 import UserCache from '/vview/misc/user-cache.js';
 import ExtraCache from '/vview/misc/extra-cache.js';
@@ -121,6 +123,9 @@ export default class App
         window.addEventListener("popstate", this._windowRedirectPopstate, true);
         window.addEventListener("pp:popstate", this._windowPopstate);
 
+        // This needs to see keys before anything else.
+        KeyboardFocus.init();
+
         window.addEventListener("keyup", this._redirectEventToScreen, true);
         window.addEventListener("keydown", this._redirectEventToScreen, true);
         window.addEventListener("keypress", this._redirectEventToScreen, true);
@@ -206,6 +211,9 @@ export default class App
 
         // Message popups:
         ppixiv.message = new MessageWidget({container: document.body});
+
+        if(!ppixiv.mobile)
+            new Tooltips();
 
         // Load Recaptcha if it's required by Pixiv.
         Recaptcha.load();

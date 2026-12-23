@@ -151,7 +151,7 @@ class UI extends Widget
                         ${ helpers.createBoxLink({ popup: "Accepting requests", icon: "paid",   dataType: "accepting-requests" }) }
                     </div>
 
-                    ${ helpers.createBoxLink({label: "All tags",    popup: "Follow tags", icon: "bookmark", classes: ["follow-tags-button", "premium-only"] }) }
+                    ${ helpers.createBoxLink({label: "All tags",    popup: "Follow tags", icon: "ppixiv:tag", classes: ["follow-tags-button", "premium-only"] }) }
                 </div>
             </div>
         `});

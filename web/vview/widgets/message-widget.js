@@ -7,7 +7,7 @@ export default class MessageWidget extends Widget
     {
         super({...options, template: `
             <div class=hover-message>
-                <div class=message></div>
+                <div class=message role=status></div>
             </div>`,
         });
 

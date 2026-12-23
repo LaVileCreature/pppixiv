@@ -6,6 +6,7 @@ import Args from '/vview/util/args.js';
 import * as mediaId from '/vview/util/media-id.js';
 import * as pixiv from '/vview/util/pixiv.js';
 import * as pixivRequest from '/vview/util/pixiv-request.js';
+import { makeButtonFocusable } from '/vview/misc/keyboard-focus.js';
 
 export class helpers 
 {
@@ -206,8 +207,12 @@ export class helpers
         for(let [key, value] of Object.entries(dataset))
             node.dataset[key] = value;
 
+        // If we're returning HTML, the widget it's added to will do this.
         if(asElement)
+        {
+            makeButtonFocusable(node);
             return node;
+        }
         else
             return node.outerHTML;
     }

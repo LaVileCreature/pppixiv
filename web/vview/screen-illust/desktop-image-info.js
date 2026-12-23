@@ -9,6 +9,7 @@ import Actions from '/vview/misc/actions.js';
 import TagListWidget from '/vview/widgets/tag-list-widget.js';
 import LocalAPI from '/vview/misc/local-api.js';
 import { getUrlForMediaId } from '/vview/misc/media-ids.js'
+import KeyboardFocus from '/vview/misc/keyboard-focus.js';
 import { helpers, ClassFlags } from '/vview/misc/helpers.js';
 import PointerListener from '/vview/actors/pointer-listener.js';
 
@@ -218,6 +219,11 @@ export default class DesktopImageInfo extends Widget
         this.ui_box.addEventListener("mouseenter", (e) => { this.hoveringOverBox = true; this.refreshOverlayUiVisibility(); });
         this.ui_box.addEventListener("mouseleave", (e) => { this.hoveringOverBox = false; this.refreshOverlayUiVisibility(); });
 
+        // Show if the user moves to something inside the UI with the keyboard.
+        this._hasKeyboardFocus = false;
+        this.ui_box.addEventListener("focusin", (e) => { this._hasKeyboardFocus = KeyboardFocus.active; this.refreshOverlayUiVisibility(); });
+        this.ui_box.addEventListener("focusout", (e) => { this._hasKeyboardFocus = false; this.refreshOverlayUiVisibility(); });
+
         let hoverCircle = this.querySelector(".hover-circle");
         hoverCircle.addEventListener("mouseenter", (e) => { this.hoveringOverSphere = true; this.refreshOverlayUiVisibility(); });
         hoverCircle.addEventListener("mouseleave", (e) => { this.hoveringOverSphere = false; this.refreshOverlayUiVisibility(); });
@@ -231,7 +237,7 @@ export default class DesktopImageInfo extends Widget
     refreshOverlayUiVisibility()
     {
         // Hide widgets inside the hover UI when it's hidden.
-        let visible = this.hoveringOverBox || this.hoveringOverSphere;
+        let visible = this.hoveringOverBox || this.hoveringOverSphere || this._hasKeyboardFocus;
 
         // Don't show the hover UI while editing, since it can get in the way of trying to
         // click the image.

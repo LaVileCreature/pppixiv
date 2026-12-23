@@ -1,5 +1,6 @@
 import Widget from '/vview/widgets/widget.js';
 import WidgetDragger from '/vview/actors/widget-dragger.js';
+import KeyboardFocus, { getFocusableNodes } from '/vview/misc/keyboard-focus.js';
 import { helpers, OpenWidgets } from '/vview/misc/helpers.js';
 
 export default class DialogWidget extends Widget
@@ -106,10 +107,10 @@ export default class DialogWidget extends Widget
             container,
             template: `
                 <div class="${dialogClass}">
-                    <div class="dialog ${classes ?? ""}">
+                    <div class="dialog ${classes ?? ""}" role=dialog aria-modal=true tabindex=-1>
                         <div class=header>
                             <div class="close-button-container">
-                                <div class="close-button icon-button">
+                                <div class="close-button icon-button" aria-label=Close>
                                     ${ helpers.createIcon(closeIcon) }
                                 </div>
                             </div>
@@ -207,6 +208,13 @@ export default class DialogWidget extends Widget
         // Add ourself to the stack.
         DialogWidget.activeDialogs.push(this);
 
+        // Move the focus into the dialog, and put it back when we close.  Subclasses can focus something else.
+        if(!window.ppixiv?.mobile)
+        {
+            this._previousFocus = document.activeElement;
+            this.root.querySelector(".dialog").focus({ preventScroll: true });
+        }
+
         // Register ourself as an important visible widget, so the slideshow won't move on
         // while we're open.
         OpenWidgets.singleton.set(this, true);
@@ -269,6 +277,7 @@ export default class DialogWidget extends Widget
     set header(value)
     {
         this.root.querySelector(".header-text").textContent = value ?? "";
+        this.root.querySelector(".dialog").setAttribute("aria-label", value ?? "");
     }
 
     refreshDialogMode()
@@ -301,11 +310,37 @@ export default class DialogWidget extends Widget
         if(helpers.isComposing(e))
             return;
 
+        if(e.key == "Tab" && this._wrapFocus(e))
+        {
+            e.preventDefault();
+            return;
+        }
+
         if(this._handleKeydown(e))
         {
             e.preventDefault();
             e.stopPropagation();
         }
+    }
+
+    // Don't let the focus move to something behind the dialog.  Return true if we moved the focus.
+    _wrapFocus(e)
+    {
+        // Dropdowns are outside of the dialog.
+        let focus = document.activeElement;
+        if(focus.closest(".dropdown-box"))
+            return false;
+
+        let nodes = getFocusableNodes(this.root);
+        let inside = this.root.contains(focus);
+        let next = e.shiftKey? nodes.at(-1):nodes[0];
+        let last = e.shiftKey? nodes[0]:nodes.at(-1);
+        let atStart = e.shiftKey && focus == this.root.querySelector(".dialog");
+        if(next == null || (inside && focus != last && !atStart))
+            return false;
+
+        next.focus();
+        return true;
     }
 
     // This can be overridden by the implementation.
@@ -371,6 +406,11 @@ export default class DialogWidget extends Widget
         if(newTopDialog)
             newTopDialog.root.inert = false;
 
+        // If the focus is still in the dialog, put it back where it was.
+        let focused = this.root.contains(document.activeElement);
         super.shutdown();
+
+        if(focused && this._previousFocus?.isConnected && (KeyboardFocus.active || newTopDialog))
+            this._previousFocus.focus({ preventScroll: true });
     }
 }
