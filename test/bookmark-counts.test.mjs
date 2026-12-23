@@ -392,3 +392,23 @@ test("background requests wait for everything else", async() => {
     // Only requests that were already running can be before this.
     assert.ok(ids.slice(0, lastForeground).filter((id) => id <= 10).length <= 3);
 });
+
+test("known counts are loaded from storage without making requests", async() => {
+    let shared = { db: { 1: { bookmarkCount: 10, viewCount: 100, fetchedAt: 0 }, 2: { bookmarkCount: null, fetchedAt: START } } };
+    let env = makeFetcher(() => assert.fail("shouldn't make requests"), { shared, getKnownCounts: (id) => id == "3"? { bookmarkCount: 30 }:undefined });
+    assert.equal(env.counts.getKnownCount("1"), null);
+    assert.equal(await env.counts.loadKnownCounts(["1", "2", "3", "4"]), true);
+
+    // Old counts are used too, but works that don't exist don't have one.
+    assert.deepEqual(["1", "2", "3", "4"].map((id) => env.counts.getKnownCount(id)), [10, null, 30, null]);
+    assert.equal(await env.counts.loadKnownCounts(["4"]), false);
+    assert.equal(env.requests.length, 0);
+});
+
+test("loading known counts doesn't stop old ones from being requested again", async() => {
+    let shared = { db: { 1: { bookmarkCount: 10, viewCount: 100, fetchedAt: 0 } } };
+    let env = makeFetcher(() => ({ status: 200, json: { error: false, body: { bookmarkCount: 20, viewCount: 200 } } }), { shared });
+    await env.counts.loadKnownCounts(["1"]);
+    let results = await env.run(env.counts.getMany([{ illustId: "1", createDate: "2020-01-01T00:00:00Z" }]));
+    assert.equal(results.get("1"), 20);
+});

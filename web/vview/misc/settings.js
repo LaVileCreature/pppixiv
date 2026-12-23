@@ -54,6 +54,7 @@ export default class Settings extends EventTarget
         // Default to aspect ratio thumbs unless we're on a phone.
         this.configure("thumbnail_style", { defaultValue: helpers.other.isPhone()? "square":"aspect" });
         this.configure("expand_manga_thumbnails", { defaultValue: false });
+        this.configure("show_thumbnail_info", { defaultValue: true });
         this.configure("slideshow_framerate", { defaultValue: 60 });
         this.configure("animations_enabled", { defaultValue: true });
         this.configure("debounce_wheel", { defaultValue: false });

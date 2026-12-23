@@ -250,11 +250,12 @@ export default class PopularityPages
         return { mediaIds: this._works.slice(start, start + worksPerPage).map(({ mediaId }) => mediaId) };
     }
 
-    // Return the text to show on a thumbnail, or null if there isn't any.
+    // Return what to show on a thumbnail, or null.  See DataSource.getThumbnailLabel.
     getThumbnailLabel(mediaId)
     {
         let work = this._worksByMediaId.get(mediaId);
-        return work && getRankLabel(work, { rank: this._rank });
+        let text = work && getRankLabel(work, { rank: this._rank });
+        return text? { text, icon: "favorite" }:null;
     }
 
     // Wait until results change, sorting stops, or signal is aborted.

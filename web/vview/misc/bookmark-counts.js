@@ -188,6 +188,35 @@ export default class BookmarkCounts
         return this._now() < cooldownUntil? cooldownUntil:null;
     }
 
+    // Load counts from storage for getKnownCount.  This never makes requests.  Return true if any are known.
+    async loadKnownCounts(illustIds)
+    {
+        let missing = illustIds.filter((illustId) => this.getKnownCount(illustId) == null);
+        if(missing.length > 0 && this._storage != null)
+        {
+            try {
+                let stored = await this._storage.multiGet(missing);
+                for(let [idx, illustId] of missing.entries())
+                {
+                    // Don't replace a newer count if one was loaded in the meantime.
+                    if(stored[idx] != null && !this._cache.has(illustId))
+                        this._cache.set(illustId, stored[idx]);
+                }
+            } catch(e) {
+                console.log("Couldn't load bookmark counts:", e);
+            }
+        }
+
+        return illustIds.some((illustId) => this.getKnownCount(illustId) != null);
+    }
+
+    // Return the number of bookmarks for a work if we happen to know it, even if it's old.  Otherwise, return
+    // null.  Use getMany to request counts that aren't known.
+    getKnownCount(illustId)
+    {
+        return this._getKnownCounts(illustId)?.bookmarkCount ?? this._cache.get(illustId)?.bookmarkCount ?? null;
+    }
+
     // Return true if counts are being requested for something other than background work.
     get busy() { return this._foregroundCalls > 0; }
 

@@ -277,6 +277,18 @@ export default class SearchView extends Widget
         this.scrollContainer.addEventListener("scroll", (e) => this.scheduleStoreScrollPosition(), { passive: true });
         this.thumbnailBox.addEventListener("click", (e) => this.thumbnailClick(e));
                 
+        if(!ppixiv.mobile)
+        {
+            this.thumbnailBox.addEventListener("mouseover", this._createThumbnailInfo);
+            this.thumbnailBox.addEventListener("focusin", this._createThumbnailInfo);
+
+            // If this is turned off, remove any that we already created.
+            ppixiv.settings.addEventListener("show_thumbnail_info", () => {
+                for(let node of this.thumbnailBox.querySelectorAll(".thumbnail-info"))
+                    node.remove();
+            }, this._signal);
+        }
+
         // As an optimization, start loading image info on mousedown.  We don't navigate until click,
         // but this lets us start loading image info a bit earlier.
         this.thumbnailBox.addEventListener("mousedown", async (e) => {
@@ -1301,6 +1313,8 @@ export default class SearchView extends Widget
             }
         }
 
+        this._loadLabels([...mediaIds.slice(lastExistingIdx + 1), ...mediaIds.slice(0, Math.max(firstExistingIdx, 0))]);
+
         // Add thumbs to the end.
         for(let idx = lastExistingIdx + 1; idx < mediaIds.length; ++idx)
         {
@@ -1381,6 +1395,7 @@ export default class SearchView extends Widget
                     <div style="flex: 1;"></div>
 
                     <div class=thumbnail-label hidden>
+                        ${ helpers.createIcon("", { classes: ["label-icon"] }) }
                         <span class="thumbnail-ellipsis-box">
                             <span class=label></span>
                         </span>
@@ -1610,22 +1625,71 @@ export default class SearchView extends Widget
 
         this.refreshBookmarkIcon(element);
         this._refreshNewWorkMark(element);
+        this._refreshLabel(element);
 
-        // Set the label.  This is only actually shown in following views.
-        let label = element.querySelector(".thumbnail-label");
-        if(thumbType == "folder")
+        // Describe the work for screen readers.
+        if(thumbType != "folder")
+            link.setAttribute("aria-label", info.userName? `${info.illustTitle} by ${info.userName}`:info.illustTitle);
+    }
+
+    _refreshLabel(element)
+    {
+        let mediaId = element.dataset.id;
+        let { type } = helpers.mediaId.parse(mediaId);
+
+        let text = null, icon = null;
+        if(type == "folder")
         {
             // The ID is based on the filename.  Use it to show the directory name in the thumbnail.
-            let parts = mediaId.split("/");
-            let basename = parts[parts.length-1];
-            let label = element.querySelector(".thumbnail-label");
-            label.hidden = false;
-            label.querySelector(".label").innerText = basename;
-        } else {
-            let text = this.dataSource?.getThumbnailLabel(mediaId);
-            label.hidden = text == null;
-            label.querySelector(".label").innerText = text ?? "";
+            text = mediaId.split("/").at(-1);
         }
+        else if(type == "illust" || type == "file")
+            ({ text=null, icon=null } = this.dataSource?.getThumbnailLabel(mediaId) ?? { });
+        else
+            return;
+
+        let label = element.querySelector(".thumbnail-label");
+        label.hidden = text == null;
+        label.querySelector(".label").innerText = text ?? "";
+        label.querySelector(".label-icon").innerText = icon ?? "";
+        label.querySelector(".label-icon").hidden = icon == null;
+    }
+
+    // Labels can use data that takes a moment to load, so refresh them once it's available.
+    async _loadLabels(mediaIds)
+    {
+        if(mediaIds.length == 0 || !await this.dataSource?.loadThumbnailLabels(mediaIds))
+            return;
+
+        for(let mediaId of mediaIds)
+        {
+            let element = this.thumbs[mediaId];
+            if(element != null)
+                this._refreshLabel(element);
+        }
+    }
+
+    // Show the title and artist while the mouse is over a thumbnail.  This is created when it's first needed.
+    _createThumbnailInfo = (e) =>
+    {
+        let element = e.target.closest(".thumbnail-box");
+        if(element == null || element.querySelector(".thumbnail-info") || !ppixiv.settings.get("show_thumbnail_info"))
+            return;
+
+        let { type } = helpers.mediaId.parse(element.dataset.id);
+        let info = type == "illust" || type == "file"? ppixiv.mediaCache.getMediaInfoSync(element.dataset.id, { full: false }):null;
+        if(info == null || element.classList.contains("muted"))
+            return;
+
+        let node = this.createTemplate({ name: "thumbnail-info", html: `
+            <div class=thumbnail-info>
+                <div class=title></div>
+                <div class=artist></div>
+            </div>
+        `});
+        node.querySelector(".title").textContent = info.illustTitle;
+        node.querySelector(".artist").textContent = info.userName ?? "";
+        element.querySelector(".bottom-row").before(node);
     }
 
     // Based on the dimensions of the container and a desired pixel size of thumbnails,
@@ -2101,7 +2165,10 @@ export default class SearchView extends Widget
 
         let thumbnailElement = this.getThumbnailForMediaId(mediaId);
         if(thumbnailElement != null)
+        {
             this.refreshBookmarkIcon(thumbnailElement);
+            this._refreshLabel(thumbnailElement);
+        }
 
         // If we're displaying individual pages for this media ID, check them too.
         for(let page = 0; page < mediaInfo.pageCount; ++page)

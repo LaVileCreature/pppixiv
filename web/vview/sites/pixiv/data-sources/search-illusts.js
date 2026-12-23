@@ -379,7 +379,7 @@ export default class DataSource_Search extends DataSource
     // Show bookmark counts on thumbnails when we're sorting by them.
     getThumbnailLabel(mediaId)
     {
-        return this._popularityPages?.getThumbnailLabel(mediaId);
+        return this._popularityPages? this._popularityPages.getThumbnailLabel(mediaId):super.getThumbnailLabel(mediaId);
     }
 
     get pageTitle()

@@ -3,6 +3,7 @@ import Widget from '/vview/widgets/widget.js';
 import { DropdownMenuOpener, FilterGroupsOpener } from '/vview/widgets/dropdown.js';
 import IllustIdList from '/vview/sites/illust-id-list.js';
 import LocalAPI from '/vview/misc/local-api.js';
+import { getBookmarkCounts } from '/vview/sites/pixiv/data-sources/popularity-pages.js';
 import { helpers, SafetyBackoffTimer } from '/vview/misc/helpers.js';
 
 export default class DataSource extends EventTarget
@@ -705,8 +706,27 @@ export default class DataSource extends EventTarget
         return this._newWorksBaseline != null && parseInt(illustId) > this._newWorksBaseline;
     }
 
-    // Return text to show on the thumbnail for mediaId, or null to not show anything.
-    getThumbnailLabel(mediaId) { return null; }
+    // Return { text, icon } to show on the thumbnail for mediaId, or null to not show anything.  icon is optional.
+    //
+    // By default, show how many bookmarks a work has if we already know.
+    getThumbnailLabel(mediaId)
+    {
+        // Only show this on the first page if a post is expanded.
+        let { type, id: illustId, page } = helpers.mediaId.parse(mediaId);
+        if(type != "illust" || page != 0)
+            return null;
+
+        let count = getBookmarkCounts().getKnownCount(illustId);
+        return count == null? null:{ text: count.toLocaleString(), icon: "favorite" };
+    }
+
+    // Load anything needed by getThumbnailLabel.  Return true if any of these works might have a label after this.
+    async loadThumbnailLabels(mediaIds)
+    {
+        let illustIds = mediaIds.map((mediaId) => helpers.mediaId.parse(mediaId)).
+            filter(({ type, page }) => type == "illust" && page == 0).map(({ id }) => id);
+        return illustIds.length > 0 && await getBookmarkCounts().loadKnownCounts(illustIds);
+    }
 
     // Return true of the thumbnail view should show bookmark icons for this source.
     get showBookmarkIcons()

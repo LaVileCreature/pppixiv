@@ -68,7 +68,7 @@ export default class DataSources_Artist extends DataSource
 
     getThumbnailLabel(mediaId)
     {
-        return this._popularityPages?.getThumbnailLabel(mediaId);
+        return this._popularityPages? this._popularityPages.getThumbnailLabel(mediaId):super.getThumbnailLabel(mediaId);
     }
 
     get viewingUserId()

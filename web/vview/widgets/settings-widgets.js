@@ -192,6 +192,15 @@ function createSettingsWidget({ globalOptions })
             });
         },
 
+        showThumbnailInfo: () => {
+            return new MenuOptionToggleSetting({
+                ...globalOptions,
+                label: "Show titles and artists",
+                setting: "show_thumbnail_info",
+                explanationEnabled: "Show them while the mouse is over a thumbnail",
+            });
+        },
+
         enableTransitions: () => {
             return new MenuOptionToggleSetting({
                 ...globalOptions,
@@ -708,6 +717,7 @@ export class SettingsDialog extends DialogWidget
                 {
                     settingsWidgets.disableThumbnailPanning();
                     settingsWidgets.disableThumbnailZooming();
+                    settingsWidgets.showThumbnailInfo();
                     settingsWidgets.quickView();
                     settingsWidgets.uiOnHover();
                 }

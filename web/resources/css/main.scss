@@ -1541,6 +1541,39 @@ body.hide-r18g .r18g { display: none; }
             display: none;
         }
 
+        // The title and artist.  This is above any icons and labels in .bottom-row.
+        .thumbnail-info {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            padding: 2.5em 8px 6px;
+            border-radius: 0 0 4px 4px;
+            background: linear-gradient(transparent, rgba(0,0,0,.8));
+            color: #fff;
+            text-align: left;
+            text-shadow: 0 1px 2px #000;
+            line-height: 1.4;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity .15s;
+
+            > * {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .title { font-weight: bold; }
+            .artist { font-size: 90%; color: #ddd; }
+        }
+
+        &:is(:hover, :has(:focus-visible)) {
+            .thumbnail-info { opacity: 1; }
+            &:has(.bottom-row :is(.heart, .ai-image, .thumbnail-label, .ugoira-icon, .manga-info-box):not([hidden])) .thumbnail-info {
+                padding-bottom: 38px;
+            }
+        }
+
         // Works posted since the last visit.
         .new-work {
             position: absolute;
@@ -1634,6 +1667,11 @@ body.hide-r18g .r18g { display: none; }
                 
                 .ugoira-icon {
                     color: #fff;
+                }
+
+                .label-icon {
+                    font-size: 1em;
+                    color: #f55;
                 }
             }
 
